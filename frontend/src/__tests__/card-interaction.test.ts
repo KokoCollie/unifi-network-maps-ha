@@ -120,7 +120,7 @@ describe("unifi-network-map card interaction", () => {
     expect(events).toHaveLength(0);
   });
 
-  it("resolves node name from text element in event path", () => {
+  it("ignores standalone text outside a device node", () => {
     const text = document.createElement("text");
     text.textContent = "Path Text";
     const event = {
@@ -128,7 +128,7 @@ describe("unifi-network-map card interaction", () => {
       clientX: 0,
       clientY: 0,
     } as unknown as MouseEvent;
-    expect(resolveNodeId(event)).toBe("Path Text");
+    expect(resolveNodeId(event)).toBeNull();
   });
 
   it("infers node name from group text", () => {
@@ -254,7 +254,7 @@ describe("unifi-network-map viewport and node helpers", () => {
     expect(tooltip.hidden).toBe(true);
   });
 
-  it("falls back to inferNodeName when resolve path has no match", () => {
+  it("ignores nodes underneath an unrelated event path", () => {
     const target = document.createElement("div");
     target.setAttribute("data-node-id", "aa:bb:cc:dd:ee:ff");
     const originalElementFromPoint = document.elementFromPoint;
@@ -264,7 +264,7 @@ describe("unifi-network-map viewport and node helpers", () => {
       clientX: 0,
       clientY: 0,
     } as unknown as MouseEvent;
-    expect(resolveNodeId(event)).toBe("aa:bb:cc:dd:ee:ff");
+    expect(resolveNodeId(event)).toBeNull();
     document.elementFromPoint = originalElementFromPoint;
   });
 
@@ -364,7 +364,7 @@ describe("unifi-network-map viewport and node helpers", () => {
     expect(state.isPanning).toBe(false);
   });
 
-  it("resolves node name from title element in event path", () => {
+  it("ignores standalone title elements", () => {
     const title = document.createElement("title");
     title.textContent = "Title Path";
     const event = {
@@ -372,7 +372,7 @@ describe("unifi-network-map viewport and node helpers", () => {
       clientX: 0,
       clientY: 0,
     } as unknown as MouseEvent;
-    expect(resolveNodeId(event)).toBe("Title Path");
+    expect(resolveNodeId(event)).toBeNull();
   });
 
   it("returns null when infer node name has no matches", () => {
@@ -418,6 +418,7 @@ describe("unifi-network-map viewport and node helpers", () => {
         clientY: 0,
         target: viewport,
         currentTarget: viewport,
+        composedPath: () => [viewport],
       } as unknown as PointerEvent,
       state,
       null,
@@ -429,6 +430,7 @@ describe("unifi-network-map viewport and node helpers", () => {
         clientY: 0,
         target: viewport,
         currentTarget: viewport,
+        composedPath: () => [viewport],
       } as unknown as PointerEvent,
       state,
       null,
@@ -490,12 +492,13 @@ describe("unifi-network-map viewport and node helpers", () => {
     };
     card._svgContent = makeSvg("aa:bb:cc:dd:ee:01");
     card._selection = { selectedNode: "aa:bb:cc:dd:ee:01" };
-    element.setConfig({ svg_url: "/map.svg" });
+    element.setConfig({ svg_url: "/map.svg", animate_view_controls: false });
     const zoomIn = element.querySelector('[data-action="zoom-in"]') as HTMLButtonElement;
     const zoomOut = element.querySelector('[data-action="zoom-out"]') as HTMLButtonElement;
     const reset = element.querySelector('[data-action="reset"]') as HTMLButtonElement;
     const svg = element.querySelector("svg") as SVGElement;
     zoomIn.click();
+    expect(Number(svg.getAttribute("viewBox")?.split(" ")[2])).toBeCloseTo(100 / 1.5);
     zoomOut.click();
     reset.click();
     expect(svg.getAttribute("viewBox")).toBe("0 0 100 100");
@@ -516,6 +519,7 @@ describe("unifi-network-map viewport and node helpers", () => {
         pointerId: 1,
         target: viewport,
         currentTarget: viewport,
+        composedPath: () => [viewport],
       } as unknown as PointerEvent,
       state,
       null,
@@ -553,17 +557,18 @@ describe("unifi-network-map viewport and node helpers", () => {
     expect(state.viewTransform.scale).toBe(0.5);
   });
 
-  it("resolves node name from title element in svg", () => {
+  it("resolves the enclosing device ID from an SVG title", () => {
     const title = document.createElement("title");
     title.textContent = "Core Switch";
     const group = document.createElement("g");
+    group.setAttribute("data-node-id", "core-id");
     group.appendChild(title);
     const event = {
       composedPath: () => [title],
       clientX: 0,
       clientY: 0,
     } as unknown as MouseEvent;
-    expect(resolveNodeId(event)).toBe("Core Switch");
+    expect(resolveNodeId(event)).toBe("core-id");
   });
 });
 
@@ -597,14 +602,14 @@ describe("filter bar", () => {
     const { createFilterState, toggleFilter } = require("../card/interaction/filter-state");
 
     const initial = createFilterState();
-    expect(initial.client).toBe(true);
+    expect(initial.wired_client).toBe(true);
 
-    const toggled = toggleFilter(initial, "client");
-    expect(toggled.client).toBe(false);
+    const toggled = toggleFilter(initial, "wired_client");
+    expect(toggled.wired_client).toBe(false);
     expect(toggled.gateway).toBe(true);
 
-    const toggledBack = toggleFilter(toggled, "client");
-    expect(toggledBack.client).toBe(true);
+    const toggledBack = toggleFilter(toggled, "wired_client");
+    expect(toggledBack.wired_client).toBe(true);
   });
 
   it("normalizes device types", () => {

@@ -1,27 +1,11 @@
 export function resolveNodeId(event: MouseEvent | PointerEvent): string | null {
-  const path = event.composedPath().filter((item): item is Element => item instanceof Element);
-  // data-node-id is the canonical node id (the MAC); check the whole path
-  // first so an inner <text> label never shadows its group's id.
-  for (const item of path) {
-    const nodeId = item.getAttribute("data-node-id");
-    if (nodeId) {
-      return nodeId.trim();
-    }
+  for (const item of event.composedPath()) {
+    if (!(item instanceof Element)) continue;
+    const node = item.closest("[data-node-id]");
+    if (node && !node.classList.contains("node--filtered"))
+      return node.getAttribute("data-node-id")?.trim() ?? null;
   }
-  for (const item of path) {
-    const aria = item.getAttribute("aria-label");
-    if (aria) {
-      return aria.trim();
-    }
-    if (item.tagName.toLowerCase() === "text" && item.textContent) {
-      return item.textContent.trim();
-    }
-    if (item.tagName.toLowerCase() === "title" && item.textContent) {
-      return item.textContent.trim();
-    }
-  }
-  const fallback = document.elementFromPoint(event.clientX, event.clientY);
-  return inferNodeName(fallback);
+  return null;
 }
 
 export function inferNodeName(target: Element | null): string | null {
@@ -88,7 +72,7 @@ export function removeSvgTitles(svg: SVGElement): void {
   svg.querySelectorAll("title").forEach((el) => el.remove());
 }
 
-function findByDataNodeId(svg: SVGElement, nodeName: string): Element | null {
+export function findByDataNodeId(svg: SVGElement, nodeName: string): Element | null {
   const el = svg.querySelector(`[data-node-id="${CSS.escape(nodeName)}"]`);
   return el ? (el.closest("g") ?? el) : null;
 }

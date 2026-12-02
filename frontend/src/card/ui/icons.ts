@@ -5,6 +5,9 @@ export type IconTheme = NonNullable<CardConfig["theme"]>;
 export type IconName =
   | "network"
   | "hint"
+  | "node-isp"
+  | "node-wired-client"
+  | "node-wireless-client"
   | "node-gateway"
   | "node-switch"
   | "node-ap"
@@ -47,9 +50,12 @@ const EMOJI_ICONS: Record<IconName, string> = {
   network: "📡",
   hint: "💡",
   "node-gateway": "🌐",
+  "node-isp": "\u{1F3E2}",
   "node-switch": "🔀",
   "node-ap": "📶",
   "node-client": "💻",
+  "node-wired-client": "\u{1F5A5}",
+  "node-wireless-client": "\u{1F4F1}",
   "node-other": "📦",
   "node-camera": "📷",
   "node-tv": "📺",
@@ -94,6 +100,12 @@ const HERO_SVGS: Record<IconName, string> = {
     "M12 3a6 6 0 00-3.6 10.8c.4.3.6.8.6 1.3V17a1 1 0 001 1h4a1 1 0 001-1v-1.9c0-.5.2-1 .6-1.3A6 6 0 0012 3z",
     "M9 20h6",
   ]),
+  "node-isp": svg([
+    "M5 21V6l9-3v18",
+    "M14 9h5v12",
+    "M3 21h18",
+    "M8 8h3m-3 4h3m-3 4h3m6-3h1m-1 4h1",
+  ]),
   "node-gateway": svg(
     ["M3 12h18", "M12 3c-2.8 0-5 4-5 9s2.2 9 5 9 5-4 5-9-2.2-9-5-9z"],
     [{ cx: 12, cy: 12, r: 9 }],
@@ -104,6 +116,11 @@ const HERO_SVGS: Record<IconName, string> = {
     [{ cx: 12, cy: 18, r: 1 }],
   ),
   "node-client": svg(["M4 6h16v9H4z", "M10 19h4", "M12 15v4"]),
+  "node-wired-client": svg(["M4 4h16v12H4z", "M9 20h6", "M12 16v4"]),
+  "node-wireless-client": svg(
+    ["M2 8a16 16 0 0 1 20 0", "M5 12a11 11 0 0 1 14 0", "M9 16a5 5 0 0 1 6 0"],
+    [{ cx: 12, cy: 20, r: 0.8 }],
+  ),
   "node-other": svg(["M12 3 4 7 12 11 20 7 12 3z", "M4 7v10l8 4 8-4V7", "M12 11v10"]),
   "node-camera": svg(
     ["M3 9a2 2 0 012-2h1l1-2h10l1 2h1a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z"],
@@ -211,6 +228,9 @@ export function iconMarkup(name: IconName, theme: IconTheme): string {
 }
 
 const NODE_TYPE_ICONS: Record<string, IconName> = {
+  isp: "node-isp",
+  wired_client: "node-wired-client",
+  wireless_client: "node-wireless-client",
   gateway: "node-gateway",
   switch: "node-switch",
   ap: "node-ap",

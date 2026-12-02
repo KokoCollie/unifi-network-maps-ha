@@ -1,13 +1,42 @@
 import {
+  CONTROL_ZOOM_FACTOR,
   MAX_ZOOM_SCALE,
   MIN_PAN_MOVEMENT_THRESHOLD,
   MIN_ZOOM_SCALE,
   TOOLTIP_OFFSET_PX,
   ZOOM_INCREMENT,
 } from "../shared/constants";
+import {
+  ISP_NODE_ID,
+  MAP_ROLES,
+  ROLE_PLURALS,
+  ROLE_COLORS,
+  getDeviceRoles,
+  visibleRoleCounts,
+  type DeviceRoles,
+  type MapRole,
+} from "../shared/device-roles";
+import { applyDeviceIcons, renderIspTile } from "../ui/device-artwork";
+import { deduplicateSvgLinks, deduplicatedPayload } from "../data/deduplicate-links";
+import {
+  alignShallowTileBases,
+  applyDeviceRoles,
+  applyTileBorders,
+  applyRoleLinkColors,
+} from "../ui/map-presentation";
+import { findByDataNodeId } from "../interaction/node";
+import {
+  hideTooltip,
+  applyZoomAtPoint,
+  type ViewportCallbacks,
+  type ViewportOptions,
+} from "../interaction/viewport";
+import type { IspInfo } from "../ui/panel";
+import type { ViewTransform, RelatedEntity } from "./types";
+import type { FetchWithAuth } from "../data/data";
 import { escapeHtml, sanitizeHtml, sanitizeSvg } from "../data/sanitize";
 import { annotateEdges, edgeKey } from "../data/svg";
-import { findNodeElement, highlightSelectedNode, removeSvgTitles } from "../interaction/node";
+import { highlightSelectedNode, removeSvgTitles } from "../interaction/node";
 import {
   closeEntityModal,
   createEntityModalController,
@@ -37,33 +66,18 @@ import {
   setHoveredEdge,
   setHoveredNode,
 } from "../interaction/selection";
-import {
-  createFilterState,
-  enableFilter,
-  normalizeDeviceType,
-  toggleFilter,
-} from "../interaction/filter-state";
-import { countDeviceTypes } from "../ui/filter-bar";
+import { createFilterState, enableFilter, toggleFilter } from "../interaction/filter-state";
+
 import { networkVisibleNodes, parseNetworkFilter } from "../interaction/network-filter";
 import {
   applyTransform,
-  applyZoom,
   bindViewportInteractions,
   createDefaultViewportHandlers,
   createDefaultViewportState,
-  resetView,
 } from "../interaction/viewport";
 import { CARD_STYLES, GLOBAL_STYLES } from "../ui/styles";
 import { assignVlanColors, generateVlanStyles } from "../ui/vlan-colors";
-import type {
-  CardConfig,
-  DeviceType,
-  DeviceTypeFilters,
-  Edge,
-  Hass,
-  MapPayload,
-  UnsubscribeFunc,
-} from "./types";
+import type { CardConfig, Edge, Hass, MapPayload, UnsubscribeFunc } from "./types";
 import type { IconName } from "../ui/icons";
 
 function normalizeCardHeight(value: CardConfig["card_height"]): string | null {
@@ -92,6 +106,14 @@ function parseCardHeightPx(value: CardConfig["card_height"]): number | null {
 }
 
 export class UnifiNetworkMapCard extends HTMLElement {
+  private get _payload(): MapPayload | undefined {
+    return this._config?.deduplicate_links === true
+      ? deduplicatedPayload(this._rawPayload)
+      : this._rawPayload;
+  }
+  private set _payload(value: MapPayload | undefined) {
+    this._rawPayload = value;
+  }
   static getLayoutOptions() {
     return { grid_columns: 4, grid_rows: 3, grid_min_columns: 2, grid_min_rows: 2 };
   }
@@ -121,6 +143,9 @@ export class UnifiNetworkMapCard extends HTMLElement {
       this._stopWebSocketSubscription();
       this._stopStatusPolling();
       this._payload = undefined;
+      this._deviceRoles = {};
+      this._ispInfo = null;
+      this._viewportState = createDefaultViewportState();
       this._lastDataUrl = undefined;
       // Everything below belongs to the previous controller; keeping it
       // would render site A's map, selection, and errors against site B.
@@ -150,6 +175,16 @@ export class UnifiNetworkMapCard extends HTMLElement {
     // This prevents DOM replacement on every HA state update
     if (!hadHass || prevToken !== newToken) {
       this._render();
+    } else {
+      this._updateIspStatsPanel();
+    }
+  }
+  private _updateIspStatsPanel() {
+    if (this._selection.selectedNode !== ISP_NODE_ID || this._activeTab !== "stats") return;
+    const signature = JSON.stringify(this._getIspStats());
+    if (signature !== this._ispStatsSignature) {
+      this._ispStatsSignature = signature;
+      this._updateSelectionOnly();
     }
   }
 
@@ -159,6 +194,8 @@ export class UnifiNetworkMapCard extends HTMLElement {
   }
 
   disconnectedCallback() {
+    this._cancelCameraAnimation();
+    this._stopRoleStyleObserver();
     this._stopWebSocketSubscription();
     this._stopStatusPolling();
     this._clearLoadingOverlay();
@@ -189,6 +226,10 @@ export class UnifiNetworkMapCard extends HTMLElement {
     const entryId = this._config.entry_id;
     const subscriptionVersion = ++this._wsSubscriptionVersion;
     const result = await subscribeMapUpdates(this._hass, entryId, (payload) => {
+      if (subscriptionVersion !== this._wsSubscriptionVersion || entryId !== this._config?.entry_id)
+        return;
+      // The manual refresh loads an atomic SVG/payload pair. Do not rewire the old SVG with an intermediate push.
+      if (this._forceRefreshing) return;
       this._payload = payload;
       this._lastDataUrl = this._config?.data_url;
       this._applyPayloadUpdate();
@@ -231,7 +272,17 @@ export class UnifiNetworkMapCard extends HTMLElement {
   private _lastDataUrl?: string;
   private _svgContent?: string;
   private _themeBackground?: string;
-  private _payload?: MapPayload;
+  private _rawPayload?: MapPayload;
+  private _deviceRoles: DeviceRoles = {};
+  private _ispInfo: IspInfo | null = null;
+  private _ispStatsSignature?: string;
+  private _roleStyleFrame: number | null = null;
+  private _roleStyleTimeout?: ReturnType<typeof setTimeout>;
+  private _roleStyleObserver: ResizeObserver | null = null;
+  private _roleStyleSvg: SVGElement | null = null;
+  private _cameraFrame: number | null = null;
+  private _cameraTarget: ViewTransform | null = null;
+  private _forceRefreshing = false;
   private _error?: string;
   private _loading = false;
   private _dataLoading = false;
@@ -247,7 +298,7 @@ export class UnifiNetworkMapCard extends HTMLElement {
   private _entityModal = createEntityModalController();
   private _contextMenu = createContextMenuController();
   private _portModal = createPortModalController();
-  private _filterState: DeviceTypeFilters = createFilterState();
+  private _filterState: Record<MapRole, boolean> = createFilterState();
   private _wsUnsubscribe?: UnsubscribeFunc;
   private _wsSubscribed = false;
   private _wsSubscriptionVersion = 0;
@@ -262,12 +313,15 @@ export class UnifiNetworkMapCard extends HTMLElement {
     url: string,
     signal: AbortSignal,
     parseResponse: (response: Response) => Promise<T>,
+    cache?: RequestCache,
   ): Promise<{ data: T } | { error: string } | { aborted: true }> {
     const hassFetch = this._hass?.fetchWithAuth?.bind(this._hass);
-    return fetchWithAuth(url, this._getAuthToken(), signal, parseResponse, hassFetch);
+    return fetchWithAuth(url, this._getAuthToken(), signal, parseResponse, hassFetch, cache);
   }
 
   private _render() {
+    this._cancelCameraAnimation();
+    this._stopRoleStyleObserver();
     const theme = this._config?.theme ?? "dark";
     const svgTheme = this._config?.svg_theme ?? "unifi";
     if (!this._config) {
@@ -281,6 +335,13 @@ export class UnifiNetworkMapCard extends HTMLElement {
 
     const token = this._getAuthToken();
     this._clearMissingAuthError(token);
+    this._viewportState.activePointers.clear();
+    this._viewportState.isPanning = false;
+    this._viewportState.panStart = null;
+    this._viewportState.pressedNode = null;
+    this._viewportState.pinchStartDistance = null;
+    this._viewportState.pinchStartScale = null;
+    this._viewportState.pinchLastCenter = null;
     this._setCardBody(this._renderBody(), theme, svgTheme);
 
     if (!this._canFinishRender(token)) {
@@ -449,7 +510,7 @@ export class UnifiNetworkMapCard extends HTMLElement {
     if (!this._config?.svg_url || !this._hass) {
       return false;
     }
-    return !(this._loading || this._config.svg_url === this._lastSvgUrl);
+    return !(this._forceRefreshing || this._loading || this._config.svg_url === this._lastSvgUrl);
   }
 
   private _ensureAuthForSvg(): boolean {
@@ -505,7 +566,7 @@ export class UnifiNetworkMapCard extends HTMLElement {
     if (!this._config?.data_url || !this._hass) {
       return false;
     }
-    if (this._dataLoading || this._config.data_url === this._lastDataUrl) {
+    if (this._forceRefreshing || this._dataLoading || this._config.data_url === this._lastDataUrl) {
       return false;
     }
     return !!this._getAuthToken();
@@ -631,7 +692,7 @@ export class UnifiNetworkMapCard extends HTMLElement {
     const container = viewport.querySelector(".filter-bar-container");
     if (!container) return;
 
-    const counts = countDeviceTypes(this._networkFilteredNodeTypes());
+    const counts = visibleRoleCounts(this._networkFilteredNodeTypes());
     const theme = this._config?.theme ?? "dark";
 
     const labels = this._getFilterLabels();
@@ -639,13 +700,7 @@ export class UnifiNetworkMapCard extends HTMLElement {
 
     for (const type of this._filterDeviceTypes()) {
       const count = counts[type] ?? 0;
-      const existing = filterBar.querySelector(
-        `button[data-filter-type="${type}"]`,
-      ) as HTMLButtonElement | null;
-      if (count === 0) {
-        existing?.remove();
-        continue;
-      }
+      // Keep all six controls available even if a role currently has no devices.
       const button = this._getFilterButton(filterBar, type);
       this._updateFilterButton(button, {
         type,
@@ -692,6 +747,61 @@ export class UnifiNetworkMapCard extends HTMLElement {
     this._loadPayload();
     this._render();
   }
+  private _clearMapHover() {
+    setHoveredNode(this._selection, null);
+    setHoveredEdge(this._selection, null);
+    const tooltip = this.querySelector<HTMLElement>(".unifi-network-map__tooltip");
+    if (tooltip) hideTooltip(tooltip);
+  }
+  private _getIspStats() {
+    const stats: Record<string, string> = Object.create(null);
+    const configured = this._config?.isp_stats ?? {};
+    const mapped = new Set(Object.values(configured));
+    const related = this._payload?.related_entities?.[this._ispInfo?.gateway ?? ""] ?? [];
+    for (const entity of related) this._addRelatedWanStat(stats, entity, mapped);
+    this._addConfiguredWanStats(stats, configured);
+    return stats;
+  }
+  private _addConfiguredWanStats(
+    stats: Record<string, string>,
+    configured: Record<string, string>,
+  ) {
+    for (const [label, id] of Object.entries(configured)) {
+      if (typeof id !== "string") continue;
+      const state = this._hass?.states?.[id];
+      stats[label] = state
+        ? [state.state, state.attributes?.unit_of_measurement]
+            .filter((v) => v != null && v !== "")
+            .join(" ")
+        : "Unavailable";
+    }
+  }
+  private _addRelatedWanStat(
+    stats: Record<string, string>,
+    entity: RelatedEntity,
+    explicitlyMapped: Set<string>,
+  ) {
+    const id = entity.entity_id;
+    if (typeof id !== "string" || !/^(sensor|binary_sensor)\./.test(id) || explicitlyMapped.has(id))
+      return;
+    const label = String(entity.friendly_name ?? id);
+    const terms = `${id} ${label}`.replace(/[_-]/g, " ");
+    if (!/\b(?:wan\d*|internet|isp)\b/i.test(terms)) return;
+    this._addSensorValue(stats, label, id, entity.state);
+  }
+  private _addSensorValue(
+    stats: Record<string, string>,
+    label: string,
+    id: string,
+    fallback: string | null,
+  ) {
+    const state = this._hass?.states?.[id];
+    const value = state?.state ?? fallback;
+    if (value != null)
+      stats[label] = [value, state?.attributes?.unit_of_measurement]
+        .filter((v) => v != null && v !== "")
+        .join(" ");
+  }
 
   private _updateSelectionOnly(): void {
     // Update panel content without replacing the entire DOM
@@ -713,6 +823,10 @@ export class UnifiNetworkMapCard extends HTMLElement {
         payload: this._payload,
         selectedNode: this._selection.selectedNode,
         activeTab: this._activeTab,
+        roles: this._deviceRoles,
+        ispInfo: this._ispInfo,
+        ispStats: this._getIspStats(),
+        forceRefreshing: !!this._forceRefreshing,
         visibleNodes: this._networkVisibleNodes() ?? undefined,
       },
       this._panelHelpers(),
@@ -733,18 +847,12 @@ export class UnifiNetworkMapCard extends HTMLElement {
     };
   }
 
-  private _filterDeviceTypes(): DeviceType[] {
-    return ["gateway", "switch", "ap", "client", "other"];
+  private _filterDeviceTypes(): readonly MapRole[] {
+    return MAP_ROLES;
   }
 
-  private _getFilterLabels(): Record<DeviceType, string> {
-    return {
-      gateway: this._localize("panel.device_type.gateways"),
-      switch: this._localize("panel.device_type.switches"),
-      ap: this._localize("panel.device_type.access_points"),
-      client: this._localize("panel.device_type.clients"),
-      other: this._localize("panel.device_type.other"),
-    };
+  private _getFilterLabels(): Record<MapRole, string> {
+    return ROLE_PLURALS;
   }
 
   private _getFilterBar(container: Element): HTMLDivElement {
@@ -757,7 +865,7 @@ export class UnifiNetworkMapCard extends HTMLElement {
     return filterBar;
   }
 
-  private _getFilterButton(filterBar: Element, type: DeviceType): HTMLButtonElement {
+  private _getFilterButton(filterBar: Element, type: MapRole): HTMLButtonElement {
     let button = filterBar.querySelector(
       `button[data-filter-type="${type}"]`,
     ) as HTMLButtonElement | null;
@@ -772,16 +880,25 @@ export class UnifiNetworkMapCard extends HTMLElement {
     return button;
   }
 
-  private _onFilterButtonClick(event: MouseEvent, type: DeviceType) {
+  private _onFilterButtonClick(event: MouseEvent, type: MapRole) {
     event.preventDefault();
     event.stopPropagation();
     this._filterState = toggleFilter(this._filterState, type);
+    if (
+      !this._filterState[type] &&
+      this._deviceRoles[this._selection.selectedNode ?? ""] === type
+    ) {
+      clearSelectedNode(this._selection);
+      this._activeTab = "overview";
+    }
+    this._clearMapHover();
     this._updateFilterDisplay();
+    this._updateSelectionOnly();
   }
 
   private _updateFilterButton(
     button: HTMLButtonElement,
-    data: { type: DeviceType; count: number; theme: IconTheme; label: string },
+    data: { type: MapRole; count: number; theme: IconTheme; label: string },
   ) {
     const active = this._filterState[data.type];
     const titleKey = active ? "card.filter.hide" : "card.filter.show";
@@ -789,6 +906,9 @@ export class UnifiNetworkMapCard extends HTMLElement {
 
     button.className = `filter-button ${active ? "filter-button--active" : "filter-button--inactive"}`;
     button.title = this._localize(titleKey, { label: data.label });
+    button.setAttribute("aria-label", button.title);
+    button.setAttribute("aria-pressed", String(active));
+    button.style.setProperty("--role-color", ROLE_COLORS[data.type]);
 
     const iconSpan = button.querySelector(".filter-button__icon") as HTMLElement | null;
     if (iconSpan) {
@@ -895,8 +1015,9 @@ export class UnifiNetworkMapCard extends HTMLElement {
       return;
     }
     this._ensureStyles();
+    viewport.dataset.iconEffects = this._config?.icon_effects === false ? "off" : "on";
     applyTransform(svg, this._viewportState.viewTransform, this._viewportState.isPanning);
-    this._annotateSvg(svg);
+    this._prepareArtwork(svg);
     this._highlightSelectedNode(svg);
     this._wireControls(svg);
     this._bindViewport(viewport, svg, tooltip);
@@ -904,9 +1025,88 @@ export class UnifiNetworkMapCard extends HTMLElement {
     this._injectFilterBar(viewport);
     this._applyFilters(svg);
 
-    if (panel) {
-      panel.onclick = (event) => this._onPanelClick(event);
+    if (panel) this._updateSelectionOnly();
+  }
+  private _prepareArtwork(svg: SVGElement) {
+    applyDeviceIcons(svg, this._payload, this._config?.device_icons);
+    if (this._config?.deduplicate_links === true) deduplicateSvgLinks(svg);
+    this._annotateSvg(svg);
+    renderIspTile(svg, this._config?.isp_icon, this._config?.isp_name);
+    alignShallowTileBases(svg);
+    this._readIspInfo(svg);
+    this._deviceRoles = getDeviceRoles(this._payload, this._config, svg);
+    if (this._selection.selectedNode && !this._deviceRoles[this._selection.selectedNode]) {
+      clearSelectedNode(this._selection);
+      this._activeTab = "overview";
     }
+    this._applyRoleStyles(svg);
+    this._scheduleRoleStyles(svg);
+    // Port captions are direct siblings of the raised platform. The device
+    // name is a separate node-label, and edge port tooltips use separate data.
+    svg
+      .querySelectorAll("[data-node-id] > polygon.label-tile ~ text:not(.node-label)")
+      .forEach((text) => {
+        if (text.querySelector("tspan")) text.remove();
+      });
+  }
+  private _readIspInfo(svg: SVGElement) {
+    const isp = svg.querySelector(`[data-node-id="${ISP_NODE_ID}"]`);
+    this._ispInfo = isp
+      ? {
+          name: isp.getAttribute("aria-label") || "ISP",
+          lines: JSON.parse(isp.getAttribute("data-isp-lines") || "[]"),
+          gateway: isp.getAttribute("data-isp-gateway"),
+        }
+      : null;
+  }
+  private _applyRoleStyles(svg: SVGElement) {
+    if (
+      !svg.isConnected ||
+      !svg.getBoundingClientRect().width ||
+      !svg.getBoundingClientRect().height
+    )
+      return;
+    applyDeviceRoles(svg, this._deviceRoles);
+    applyTileBorders(svg, this._deviceRoles);
+    applyRoleLinkColors(
+      svg,
+      this._payload,
+      this._deviceRoles,
+      this._config?.color_links_by_role === true,
+    );
+  }
+  private _stopRoleStyleObserver() {
+    this._roleStyleObserver?.disconnect();
+    this._roleStyleObserver = null;
+    this._roleStyleSvg = null;
+    if (this._roleStyleFrame != null) cancelAnimationFrame(this._roleStyleFrame);
+    this._roleStyleFrame = null;
+    clearTimeout(this._roleStyleTimeout);
+  }
+  private _scheduleRoleStyles(svg: SVGElement) {
+    const current = () =>
+      this.isConnected && this.querySelector(".unifi-network-map__viewport > svg") === svg;
+    if (this._roleStyleSvg !== svg) {
+      this._stopRoleStyleObserver();
+      this._roleStyleSvg = svg;
+      if (typeof ResizeObserver !== "undefined") {
+        this._roleStyleObserver = new ResizeObserver(() => {
+          if (current()) this._applyRoleStyles(svg);
+        });
+        this._roleStyleObserver.observe(svg);
+      }
+      // A delayed pass covers theme and custom CSS arriving after the first layout.
+      this._roleStyleTimeout = setTimeout(() => {
+        if (current()) this._applyRoleStyles(svg);
+      }, 350);
+    }
+    if (this._roleStyleFrame != null) cancelAnimationFrame(this._roleStyleFrame);
+    this._roleStyleFrame = requestAnimationFrame(() => {
+      this._roleStyleFrame = requestAnimationFrame(() => {
+        this._roleStyleFrame = null;
+        if (current()) this._applyRoleStyles(svg);
+      });
+    });
   }
 
   private _annotateSvg(svg: SVGElement): void {
@@ -926,7 +1126,10 @@ export class UnifiNetworkMapCard extends HTMLElement {
         this._payload?.edges,
         (name) => this._getIcon(name),
         this._localize,
-        this._payload?.node_names,
+        {
+          ...this._payload?.node_names,
+          ...(this._ispInfo ? { [ISP_NODE_ID]: this._ispInfo.name } : {}),
+        },
       ),
       callbacks,
       bindings: {
@@ -952,38 +1155,47 @@ export class UnifiNetworkMapCard extends HTMLElement {
   /** Nodes left by the card's vlan_filter / ssid_filter; null when none is set. */
   private _networkVisibleNodes(): Set<string> | null {
     const filter = this._config ? parseNetworkFilter(this._config) : null;
-    return filter && this._payload ? networkVisibleNodes(this._payload, filter) : null;
+    if (!filter || !this._payload) return null;
+    const roles = this._deviceRoles;
+    const networkTypes = Object.fromEntries(
+      Object.entries(roles)
+        .filter(([id]) => id !== ISP_NODE_ID)
+        .map(([id, role]) => [
+          id,
+          role === "wired_client" || role === "wireless_client" ? "client" : role,
+        ]),
+    );
+    const visible = networkVisibleNodes({ ...this._payload, node_types: networkTypes }, filter);
+    if (roles[ISP_NODE_ID]) visible.add(ISP_NODE_ID);
+    return visible;
   }
 
-  private _networkFilteredNodeTypes(): Record<string, string> {
-    const nodeTypes = this._payload?.node_types ?? {};
+  private _networkFilteredNodeTypes(): DeviceRoles {
+    const roles = this._deviceRoles;
     const visible = this._networkVisibleNodes();
-    if (!visible) {
-      return nodeTypes;
-    }
-    return Object.fromEntries(Object.entries(nodeTypes).filter(([id]) => visible.has(id)));
+    return visible
+      ? Object.fromEntries(Object.entries(roles).filter(([id]) => visible.has(id)))
+      : roles;
   }
 
   private _applyFilters(svg: SVGElement): void {
-    const nodeTypes = this._payload?.node_types ?? {};
+    const roles = this._deviceRoles;
     const networkVisible = this._networkVisibleNodes();
     const hiddenNodes = new Set<string>();
-
-    for (const [nodeId, nodeType] of Object.entries(nodeTypes)) {
-      const normalized = normalizeDeviceType(nodeType);
+    for (const [nodeId, role] of Object.entries(roles)) {
       const visible =
-        this._filterState[normalized] && (networkVisible === null || networkVisible.has(nodeId));
-      const element = findNodeElement(svg, nodeId);
-
-      if (element) {
-        element.classList.toggle("node--filtered", !visible);
-        if (!visible) {
-          hiddenNodes.add(nodeId);
-        }
-      }
+        this._filterState[role] && (networkVisible === null || networkVisible.has(nodeId));
+      if (!visible) hiddenNodes.add(nodeId);
+      findByDataNodeId(svg, nodeId)?.classList.toggle("node--filtered", !visible);
     }
 
     this._applyEdgeFilters(svg, hiddenNodes);
+    svg
+      .querySelector("[data-isp-link]")
+      ?.classList.toggle(
+        "edge--filtered",
+        hiddenNodes.has(ISP_NODE_ID) || hiddenNodes.has(this._ispInfo?.gateway ?? ""),
+      );
   }
 
   private _applyEdgeFilters(svg: SVGElement, hiddenNodes: Set<string>): void {
@@ -1037,6 +1249,12 @@ export class UnifiNetworkMapCard extends HTMLElement {
 
   private _onPanelClick(event: MouseEvent) {
     const target = event.target as HTMLElement;
+    if (target.closest('[data-action="force-refresh"]')) {
+      event.preventDefault();
+      event.stopPropagation();
+      void this._forceRefreshMap();
+      return;
+    }
 
     if (this._handleTabClick(target, event)) return;
     if (this._handleBackClick(target, event)) return;
@@ -1044,6 +1262,150 @@ export class UnifiNetworkMapCard extends HTMLElement {
     if (this._handleNavigateDeviceClick(target, event)) return;
     if (this._handleViewPortsClick(target, event)) return;
     this._handleEntityClick(target, event);
+  }
+  private async _forceRefreshMap() {
+    const config = this._config;
+    if (!this._canRefresh(config) || !this._hass?.callService) return;
+    const entryId = config.entry_id;
+    this._forceRefreshing = true;
+    this._updateSelectionOnly();
+    const controller = new AbortController();
+    const sameConfig = () => this._matchesMap(config);
+    const current = () => sameConfig() && this.isConnected;
+    try {
+      // Call the backend action, not just the cached HTTP endpoints.
+      await this._hass.callService("unifi_network_map", "refresh", { entry_id: entryId });
+      if (!current()) return;
+      this._cancelMapRequests();
+      const pair = await this._loadFreshPair(config.svg_url, config.data_url, controller.signal);
+      if (!current()) return;
+      this._installFreshPair(pair, config, current);
+      showToast("Map Refreshed", "success", this.querySelector(".unifi-network-map__viewport"));
+    } catch (error) {
+      if (current()) this._showRefreshError(error);
+    } finally {
+      controller.abort();
+      this._forceRefreshing = false;
+      this._finishRefresh(sameConfig());
+    }
+  }
+  private _canRefresh(
+    config?: CardConfig,
+  ): config is CardConfig & { svg_url: string; data_url: string; entry_id: string } {
+    return !this._forceRefreshing && !!config?.entry_id && !!config.svg_url && !!config.data_url;
+  }
+  private _finishRefresh(sameConfig: boolean) {
+    if (this.isConnected) {
+      this._updateSelectionOnly();
+      if (!sameConfig) {
+        void this._loadSvg();
+        void this._loadPayload();
+      }
+    }
+  }
+  private _matchesMap(config: CardConfig) {
+    return (
+      this._config?.entry_id === config.entry_id &&
+      this._config?.svg_url === config.svg_url &&
+      this._config?.data_url === config.data_url
+    );
+  }
+  private _showRefreshError(error: unknown) {
+    console.warn("UniFi Network Map: force refresh failed", error);
+    showToast(
+      "Map refresh failed: " + (error instanceof Error ? error.message : String(error)),
+      "error",
+      this.querySelector(".unifi-network-map__viewport"),
+    );
+  }
+  private _cancelMapRequests() {
+    // Invalidate outstanding frontend requests so stale responses cannot win.
+    ++this._svgRequestId;
+    ++this._payloadRequestId;
+    this._svgAbortController?.abort();
+    this._payloadAbortController?.abort();
+    this._loading = false;
+    this._dataLoading = false;
+    this._clearLoadingOverlay();
+  }
+  private async _loadFreshPair(svgUrl: string, dataUrl: string, signal: AbortSignal) {
+    const fetchFresh: FetchWithAuth = (url, signal, parse) =>
+      this._fetchWithAuth(url, signal, parse, "no-store");
+    const [svgResult, payloadResult] = await Promise.all([
+      loadSvg(fetchFresh, svgUrl, signal),
+      loadPayload<MapPayload>(fetchFresh, dataUrl, signal),
+    ]);
+    if (
+      !("data" in svgResult) ||
+      !svgResult.data.svg ||
+      !("data" in payloadResult) ||
+      !payloadResult.data
+    ) {
+      throw new Error(
+        ("error" in svgResult && svgResult.error) ||
+          ("error" in payloadResult && payloadResult.error) ||
+          "Map data unavailable",
+      );
+    }
+    return { art: svgResult.data, payload: payloadResult.data };
+  }
+  private _installFreshPair(
+    pair: { art: SvgLoadResult; payload: MapPayload },
+    config: CardConfig,
+    current: () => boolean,
+  ) {
+    // Update only the map artwork, keeping the existing, styled viewport and card.
+    // Prepare the replacement before committing the response, with the same sanitizers as the initial render.
+    const viewport = this.querySelector<HTMLElement>(".unifi-network-map__viewport");
+    const oldSvg = viewport?.querySelector<SVGSVGElement>(":scope > svg");
+    const canUpdateInPlace = !!(
+      viewport &&
+      oldSvg &&
+      viewport.querySelector(".unifi-network-map__tooltip")
+    );
+    let nextSvg = null;
+    if (canUpdateInPlace && (pair.art.svg !== this._svgContent || this._error)) {
+      const template = document.createElement("template");
+      template.innerHTML = sanitizeHtml(sanitizeSvg(pair.art.svg));
+      nextSvg = template.content.querySelector("svg");
+      if (!nextSvg) throw new Error("Invalid topology SVG");
+    }
+    this._svgContent = pair.art.svg;
+    this._themeBackground = pair.art.background ?? undefined;
+    this._payload = pair.payload;
+    this._lastSvgUrl = config.svg_url;
+    this._lastDataUrl = config.data_url;
+    this._error = undefined;
+    if (canUpdateInPlace) {
+      this._replaceMapArtwork(viewport, oldSvg, nextSvg, current);
+    } else {
+      this._render();
+    }
+  }
+  private _replaceMapArtwork(
+    viewport: HTMLElement,
+    oldSvg: SVGSVGElement,
+    nextSvg: SVGSVGElement | null,
+    current: () => boolean,
+  ) {
+    // Retain the current camera (including any pan/zoom during the request).
+    // A new SVG has its own base viewBox; the existing transform is applied to it.
+    const camera = { ...this._viewportState.viewTransform };
+    this._cancelCameraAnimation();
+    this._viewportState = createDefaultViewportState();
+    this._viewportState.viewTransform = camera;
+    this._clearMapHover();
+    if (nextSvg) oldSvg.replaceWith(nextSvg);
+    viewport.style.background = this._themeBackground || "";
+    this._wireInteractions();
+    // A second pass after layout handles SVG styling that only becomes available
+    // once the new artwork is attached. Reuse the latest camera, not a stale snapshot.
+    const renderedSvg = nextSvg || oldSvg;
+    requestAnimationFrame(() => {
+      if (!current() || viewport.querySelector(":scope > svg") !== renderedSvg) return;
+      this._applyRoleStyles(renderedSvg);
+      this._highlightSelectedNode(renderedSvg);
+    });
   }
 
   private _handleViewPortsClick(target: HTMLElement, event: MouseEvent): boolean {
@@ -1078,7 +1440,8 @@ export class UnifiNetworkMapCard extends HTMLElement {
     event.preventDefault();
     clearSelectedNode(this._selection);
     this._activeTab = "overview";
-    this._render();
+    this._clearMapHover();
+    this._updateSelectionOnly();
     return true;
   }
 
@@ -1173,6 +1536,7 @@ export class UnifiNetworkMapCard extends HTMLElement {
     return renderContextMenu({
       nodeId,
       payload: this._payload,
+      roles: this._deviceRoles,
       theme: this._config?.theme ?? "dark",
       getNodeTypeIcon: (nodeType: string) => this._getNodeTypeIcon(nodeType),
       getIcon: (name) => this._getIcon(name),
@@ -1241,9 +1605,8 @@ export class UnifiNetworkMapCard extends HTMLElement {
   }
 
   private _navigateToDevice(deviceName: string): void {
-    const nodeType = this._payload?.node_types?.[deviceName];
-    if (nodeType) {
-      const deviceType = normalizeDeviceType(nodeType);
+    const deviceType = this._deviceRoles?.[deviceName];
+    if (deviceType) {
       const newFilterState = enableFilter(this._filterState, deviceType);
       if (newFilterState !== this._filterState) {
         this._filterState = newFilterState;
@@ -1251,7 +1614,9 @@ export class UnifiNetworkMapCard extends HTMLElement {
       }
     }
     selectNode(this._selection, deviceName);
-    this._render();
+    this._activeTab = "overview";
+    this._clearMapHover();
+    this._updateSelectionOnly();
   }
 
   private _removePortModal(): void {
@@ -1304,6 +1669,80 @@ export class UnifiNetworkMapCard extends HTMLElement {
   private _removeContextMenu(): void {
     closeContextMenu(this._contextMenu);
   }
+  private _cancelCameraAnimation() {
+    if (this._cameraFrame != null) cancelAnimationFrame(this._cameraFrame);
+    this._cameraFrame = null;
+    this._cameraTarget = null;
+  }
+  private _animateCamera(svg: SVGElement, target: ViewTransform, callbacks: ViewportCallbacks) {
+    this._cancelCameraAnimation();
+    const state = this._viewportState;
+    const start = { ...state.viewTransform };
+    const commit = (value: ViewTransform) => {
+      state.viewTransform = value;
+      callbacks.onUpdateTransform(value);
+      applyTransform(svg, value, state.isPanning);
+    };
+    if (
+      this._config?.animate_view_controls === false ||
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches ||
+      state.activePointers.size ||
+      (["x", "y", "scale"] as const).every((k) => start[k] === target[k])
+    ) {
+      commit(target);
+      return;
+    }
+    this._cameraTarget = target;
+    const began = performance.now();
+    const frame = (now: number) => {
+      if (
+        !svg.isConnected ||
+        this._viewportState !== state ||
+        this.querySelector(".unifi-network-map__viewport > svg") !== svg
+      ) {
+        this._cancelCameraAnimation();
+        return;
+      }
+      const t = Math.min(1, Math.max(0, (now - began) / 300));
+      const eased = t * t * (3 - 2 * t);
+      commit(
+        t === 1
+          ? { ...target }
+          : {
+              x: start.x + (target.x - start.x) * eased,
+              y: start.y + (target.y - start.y) * eased,
+              scale: start.scale + (target.scale - start.scale) * eased,
+            },
+      );
+      if (t < 1) this._cameraFrame = requestAnimationFrame(frame);
+      else {
+        this._cameraFrame = null;
+        this._cameraTarget = null;
+      }
+    };
+    this._cameraFrame = requestAnimationFrame(frame);
+  }
+  private _zoomByControl(
+    svg: SVGElement,
+    factor: number,
+    options: ViewportOptions,
+    callbacks: ViewportCallbacks,
+  ) {
+    const current = this._viewportState;
+    // Accumulate rapid clicks against the pending target, not the in-flight frame.
+    const desired = Math.min(
+      options.maxZoomScale,
+      Math.max(
+        options.minZoomScale,
+        (this._cameraTarget?.scale ?? current.viewTransform.scale) * factor,
+      ),
+    );
+    const target = { ...current, viewTransform: { ...current.viewTransform } };
+    const rect = svg.getBoundingClientRect();
+    const center = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+    applyZoomAtPoint(svg, desired, target, callbacks, center, center, false);
+    this._animateCamera(svg, target.viewTransform, callbacks);
+  }
 
   private _wireControls(svg: SVGElement) {
     const zoomIn = this.querySelector('[data-action="zoom-in"]') as HTMLButtonElement | null;
@@ -1314,19 +1753,19 @@ export class UnifiNetworkMapCard extends HTMLElement {
     if (zoomIn) {
       zoomIn.onclick = (event) => {
         event.preventDefault();
-        applyZoom(svg, ZOOM_INCREMENT, this._viewportState, options, callbacks);
+        this._zoomByControl(svg, CONTROL_ZOOM_FACTOR, options, callbacks);
       };
     }
     if (zoomOut) {
       zoomOut.onclick = (event) => {
         event.preventDefault();
-        applyZoom(svg, -ZOOM_INCREMENT, this._viewportState, options, callbacks);
+        this._zoomByControl(svg, 1 / CONTROL_ZOOM_FACTOR, options, callbacks);
       };
     }
     if (reset) {
       reset.onclick = (event) => {
         event.preventDefault();
-        resetView(svg, this._viewportState, callbacks);
+        this._animateCamera(svg, { x: 0, y: 0, scale: 1 }, callbacks);
       };
     }
   }
@@ -1344,7 +1783,10 @@ export class UnifiNetworkMapCard extends HTMLElement {
   private _viewportCallbacks() {
     return {
       onNodeSelected: (nodeId: string) => {
+        if (!this._deviceRoles?.[nodeId]) return;
         selectNode(this._selection, nodeId);
+        this._activeTab = "overview";
+        this._clearMapHover();
         this._updateSelectionOnly();
       },
       onHoverEdge: (edge: Edge | null) => {
@@ -1354,10 +1796,15 @@ export class UnifiNetworkMapCard extends HTMLElement {
         setHoveredNode(this._selection, nodeId);
       },
       onOpenContextMenu: (x: number, y: number, nodeId: string) => {
+        if (nodeId === ISP_NODE_ID) {
+          this._navigateToDevice(nodeId);
+          return;
+        }
         this._removeContextMenu();
         this._contextMenu.menu = { nodeId, x, y };
         this._showContextMenu();
       },
+      onCancelCameraAnimation: () => this._cancelCameraAnimation(),
       onUpdateTransform: (transform: { x: number; y: number; scale: number }) => {
         this._viewportState.viewTransform = transform;
       },

@@ -3,7 +3,9 @@ import { normalizeDeviceType } from "../interaction/filter-state";
 import type { MapPayload } from "../core/types";
 import { getNodeIpFromPayload } from "../shared/node-utils";
 
+import { ROLE_LABELS, type DeviceRoles } from "../shared/device-roles";
 export type ContextMenuRenderOptions = {
+  roles?: DeviceRoles;
   nodeId: string;
   payload?: MapPayload;
   theme: "dark" | "light" | "unifi" | "unifi-dark";
@@ -86,8 +88,8 @@ function buildContextMenuData(options: ContextMenuRenderOptions): ContextMenuDat
   const model = getNodeModel(options.payload, nodeId);
   return {
     safeName: escapeHtml(displayName),
-    nodeType,
-    typeIcon: options.getNodeTypeIcon(nodeType),
+    nodeType: options.roles?.[nodeId] ? ROLE_LABELS[options.roles[nodeId]] : nodeType,
+    typeIcon: options.getNodeTypeIcon(options.roles?.[nodeId] ?? nodeType),
     mac,
     ip,
     model,

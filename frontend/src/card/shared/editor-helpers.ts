@@ -60,6 +60,26 @@ export function buildFormSchema(entries: ConfigEntry[], localize: LocalizeFunc):
       label: localize("editor.icon_set"),
     },
     {
+      name: "icon_effects",
+      selector: { boolean: {} },
+      label: "Icon effects (glow and shadows)",
+    },
+    {
+      name: "color_links_by_role",
+      selector: { boolean: {} },
+      label: "Colour connection lines by upstream device role",
+    },
+    {
+      name: "animate_view_controls",
+      selector: { boolean: {} },
+      label: "Animate zoom and reset controls",
+    },
+    {
+      name: "deduplicate_links",
+      selector: { boolean: {} },
+      label: "Remove duplicate device-to-device links",
+    },
+    {
       name: "card_height",
       selector: {
         text: {

@@ -7,6 +7,9 @@ import { resolveNodeId } from "./node";
 export type ViewportState = {
   viewTransform: ViewTransform;
   isPanning: boolean;
+  pressedNode?: string | null;
+  panOrigin?: Point | null;
+  pinchLastCenter?: Point | null;
   panStart: Point | null;
   panMoved: boolean;
   activePointers: Map<number, Point>;
@@ -30,6 +33,7 @@ export type ViewportHandlers = {
 };
 
 export type ViewportCallbacks = {
+  onCancelCameraAnimation?: () => void;
   onNodeSelected: (nodeName: string) => void;
   onHoverEdge: (edge: Edge | null) => void;
   onHoverNode: (nodeName: string | null) => void;
@@ -55,12 +59,28 @@ export function bindViewportInteractions(params: {
 }): void {
   const { viewport, svg, state, options, handlers, callbacks, bindings } = params;
 
-  viewport.onwheel = (event) => onWheel(event, svg, state, options, callbacks);
-  viewport.onpointerdown = (event) => onPointerDown(event, state, bindings.controls);
+  viewport.onwheel = (event) => {
+    callbacks.onCancelCameraAnimation?.();
+    onWheel(event, svg, state, options, callbacks);
+  };
+  viewport.onpointerdown = (event) => {
+    if (!isControlTarget(event.target as Element | null, bindings.controls))
+      callbacks.onCancelCameraAnimation?.();
+    onPointerDown(event, state, bindings.controls);
+    hideTooltip(bindings.tooltip);
+  };
   viewport.onpointermove = (event) =>
     onPointerMove(event, svg, state, options, handlers, callbacks, bindings.tooltip);
   viewport.onpointerup = (event) => onPointerUp(event, state);
-  viewport.onpointercancel = (event) => onPointerUp(event, state);
+  viewport.onpointercancel = (event) => {
+    onPointerUp(event, state);
+    state.panMoved = true;
+    state.pressedNode = null;
+    hideTooltip(bindings.tooltip);
+  };
+  viewport.onlostpointercapture = (event) => {
+    if (state.activePointers.has(event.pointerId)) onPointerUp(event, state);
+  };
   viewport.onpointerleave = () => {
     callbacks.onHoverEdge(null);
     callbacks.onHoverNode(null);
@@ -88,20 +108,92 @@ export function applyTransform(
   setViewBox(svg, viewBox);
 }
 
+// Keep a map point under the same screen point when zooming (or follow the
+// moving midpoint of a two-finger pinch).  The SVG is zoomed via its viewBox,
+// so CSS transform-origin alone cannot provide pointer-centred zoom.
+export function applyZoomAtPoint(
+  svg: SVGElement,
+  nextScale: number,
+  state: ViewportState,
+  callbacks: ViewportCallbacks,
+  previousPoint: Point,
+  nextPoint = previousPoint,
+  render = true,
+) {
+  if (state.viewTransform.scale > 0 && nextScale > 0)
+    repositionFocalPoint(svg, state.viewTransform, nextScale, previousPoint, nextPoint);
+  state.viewTransform.scale = nextScale;
+  if (render) {
+    callbacks.onUpdateTransform(state.viewTransform);
+    applyTransform(svg, state.viewTransform, state.isPanning);
+  }
+}
+function repositionFocalPoint(
+  svg: SVGElement,
+  transform: ViewTransform,
+  nextScale: number,
+  previousPoint: Point,
+  nextPoint: Point,
+) {
+  const oldScale = transform.scale;
+  const base = getBaseViewBox(svg);
+  const currentViewBox = parseViewBox(svg.getAttribute("viewBox"));
+  const screenMatrix = (svg as SVGSVGElement).getScreenCTM?.();
+  const viewportSize = getViewportSize(svg);
+  if (
+    !base ||
+    !currentViewBox ||
+    !screenMatrix ||
+    viewportSize.width <= 0 ||
+    viewportSize.height <= 0
+  )
+    return;
+  try {
+    const inverse = screenMatrix.inverse();
+    // The SVG point beneath the OLD pinch centre before zooming.
+    const worldX = inverse.a * previousPoint.x + inverse.c * previousPoint.y + inverse.e;
+    const worldY = inverse.b * previousPoint.x + inverse.d * previousPoint.y + inverse.f;
+    // Screen position of the current viewBox origin, including any SVG
+    // preserveAspectRatio letterboxing or alignment.
+    const originX =
+      screenMatrix.a * currentViewBox.x + screenMatrix.c * currentViewBox.y + screenMatrix.e;
+    const originY =
+      screenMatrix.b * currentViewBox.x + screenMatrix.d * currentViewBox.y + screenMatrix.f;
+    const dx = nextPoint.x - originX;
+    const dy = nextPoint.y - originY;
+    const ratio = oldScale / nextScale;
+    // Required viewBox origin to place that SAME world point under the
+    // NEW pinch centre. This also allows two-finger panning while pinching.
+    const viewX = worldX - ratio * (inverse.a * dx + inverse.c * dy);
+    const viewY = worldY - ratio * (inverse.b * dx + inverse.d * dy);
+    // Convert viewBox origin into the pan values used by computeViewBox().
+    const panX = ((base.x - viewX) * viewportSize.width * nextScale) / base.width;
+    const panY = ((base.y - viewY) * viewportSize.height * nextScale) / base.height;
+    if (Number.isFinite(panX) && Number.isFinite(panY)) {
+      transform.x = panX;
+      transform.y = panY;
+    }
+  } catch {
+    // For an SVG with a non-invertible screen matrix, retain the previous
+    // pan rather than making the entire map unusable.
+  }
+}
 export function applyZoom(
   svg: SVGElement,
   delta: number,
   state: ViewportState,
   options: ViewportOptions,
   callbacks: ViewportCallbacks,
-): void {
+  focalPoint?: Point,
+  render = true,
+) {
   const nextScale = Math.min(
     options.maxZoomScale,
     Math.max(options.minZoomScale, state.viewTransform.scale + delta),
   );
-  state.viewTransform.scale = Number(nextScale.toFixed(2));
-  callbacks.onUpdateTransform(state.viewTransform);
-  applyTransform(svg, state.viewTransform, state.isPanning);
+  const rect = svg.getBoundingClientRect();
+  const point = focalPoint ?? { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+  applyZoomAtPoint(svg, Number(nextScale.toFixed(2)), state, callbacks, point, point, render);
 }
 
 export function resetView(
@@ -123,7 +215,7 @@ export function onWheel(
 ): void {
   event.preventDefault();
   const delta = event.deltaY > 0 ? -options.zoomIncrement : options.zoomIncrement;
-  applyZoom(svg, delta, state, options, callbacks);
+  applyZoom(svg, delta, state, options, callbacks, { x: event.clientX, y: event.clientY });
 }
 
 export function onPointerDown(
@@ -134,18 +226,21 @@ export function onPointerDown(
   if (isControlTarget(event.target as Element | null, controls)) {
     return;
   }
+  if (!state.activePointers.size) state.pressedNode = resolveNodeId(event);
   state.activePointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
   (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
 
   if (state.activePointers.size === 2) {
     const [p1, p2] = Array.from(state.activePointers.values());
-    state.pinchStartDistance = getDistance(p1, p2);
+    state.pinchStartDistance = Math.max(1, getDistance(p1, p2));
     state.pinchStartScale = state.viewTransform.scale;
+    state.pinchLastCenter = { x: (p1.x + p2.x) / 2, y: (p1.y + p2.y) / 2 };
     state.isPanning = false;
     state.panStart = null;
   } else if (state.activePointers.size === 1) {
     state.isPanning = true;
     state.panMoved = false;
+    state.panOrigin = { x: event.clientX, y: event.clientY };
     state.panStart = {
       x: event.clientX - state.viewTransform.x,
       y: event.clientY - state.viewTransform.y,
@@ -198,10 +293,17 @@ function handlePinchZoom(
     options.maxZoomScale,
     Math.max(options.minZoomScale, state.pinchStartScale * scaleFactor),
   );
-  state.viewTransform.scale = Number(newScale.toFixed(2));
+  const centre = { x: (p1.x + p2.x) / 2, y: (p1.y + p2.y) / 2 };
+  applyZoomAtPoint(
+    svg,
+    Number(newScale.toFixed(2)),
+    state,
+    callbacks,
+    state.pinchLastCenter ?? centre,
+    centre,
+  );
+  state.pinchLastCenter = centre;
   state.panMoved = true;
-  callbacks.onUpdateTransform(state.viewTransform);
-  applyTransform(svg, state.viewTransform, state.isPanning);
   return true;
 }
 
@@ -218,8 +320,10 @@ function handlePan(
   const nextX = event.clientX - state.panStart.x;
   const nextY = event.clientY - state.panStart.y;
   if (
-    Math.abs(nextX - state.viewTransform.x) > options.minPanMovementThreshold ||
-    Math.abs(nextY - state.viewTransform.y) > options.minPanMovementThreshold
+    Math.abs(event.clientX - (state.panOrigin?.x ?? event.clientX)) >
+      options.minPanMovementThreshold ||
+    Math.abs(event.clientY - (state.panOrigin?.y ?? event.clientY)) >
+      options.minPanMovementThreshold
   ) {
     state.panMoved = true;
   }
@@ -294,9 +398,18 @@ export function onPointerUp(event: PointerEvent, state: ViewportState): void {
   if (state.activePointers.size < 2) {
     state.pinchStartDistance = null;
     state.pinchStartScale = null;
+    state.pinchLastCenter = null;
   }
 
-  if (state.activePointers.size === 0) {
+  if (state.activePointers.size === 1) {
+    // Keep dragging smoothly if one finger remains after a pinch.
+    const [remaining] = state.activePointers.values();
+    state.isPanning = true;
+    state.panStart = {
+      x: remaining.x - state.viewTransform.x,
+      y: remaining.y - state.viewTransform.y,
+    };
+  } else if (state.activePointers.size === 0) {
     state.isPanning = false;
     state.panStart = null;
   }
@@ -316,7 +429,8 @@ export function onClick(
     return;
   }
 
-  const label = resolveNodeAtEvent(event, handlers);
+  const label = state.pressedNode ?? resolveNodeAtEvent(event, handlers);
+  state.pressedNode = null;
   if (!label) {
     return;
   }
@@ -354,7 +468,8 @@ function onContextMenu(
 
 function findNodeAtPoint(svg: SVGElement, clientX: number, clientY: number): string | null {
   const nodes = svg.querySelectorAll("[data-node-id]");
-  for (const node of nodes) {
+  for (const node of [...nodes].reverse()) {
+    if (node.classList.contains("node--filtered")) continue;
     const rect = node.getBoundingClientRect();
     if (
       clientX >= rect.left &&
@@ -368,7 +483,7 @@ function findNodeAtPoint(svg: SVGElement, clientX: number, clientY: number): str
   return null;
 }
 
-function hideTooltip(tooltip: HTMLElement): void {
+export function hideTooltip(tooltip: HTMLElement): void {
   tooltip.hidden = true;
   tooltip.classList.remove("unifi-network-map__tooltip--edge");
 }
@@ -539,6 +654,7 @@ export function createDefaultViewportState(): ViewportState {
     activePointers: new Map(),
     pinchStartDistance: null,
     pinchStartScale: null,
+    pinchLastCenter: null,
   };
 }
 

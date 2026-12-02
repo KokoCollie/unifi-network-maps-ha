@@ -364,17 +364,96 @@ const OVERLAY_STYLES = `
 `;
 
 export const CARD_STYLES = `
+  /* frosted glass overrides */
+  unifi-network-map ha-card {
+      background: var(--ha-card-background, var(--card-background-color)) !important;
+      backdrop-filter: blur(16px) !important;
+      -webkit-backdrop-filter: blur(16px) !important;
+      --unm-tint: rgba(0, 0, 0, 0.3);
+      --unm-border: rgba(255, 255, 255, 0.1);
+    }
+    .unifi-network-map__layout > * {
+      background: var(--ha-card-background, var(--card-background-color)) !important;
+      backdrop-filter: none;
+    }
+    .unifi-network-map__viewport svg > rect:first-of-type {
+      fill: transparent !important;
+    }
+    .panel-hint {
+      display: none !important;
+    }
+    .panel-header,
+    .panel-tabs {
+      background: transparent !important;
+    }
+    .filter-bar {
+      background: transparent !important;
+      border: none !important;
+      box-shadow: none !important;
+      backdrop-filter: none !important;
+      -webkit-backdrop-filter: none !important;
+      padding: 0 !important;
+    }
+    .device-row,
+    .neighbor-item,
+    .entity-item,
+    .action-button,
+    .stats-row,
+    .info-row,
+    .entity-id {
+      background: var(--unm-tint) !important;
+    }
+    .filter-button,
+    .unifi-network-map__controls button,
+    .panel-header__back,
+    .panel-force-refresh {
+      background: var(--unm-tint) !important;
+      border: 1px solid var(--unm-border) !important;
+      color: var(--primary-text-color, #ffffff) !important;
+      outline: none !important;
+      box-shadow: none !important;
+    }
+    .filter-button *,
+    .unifi-network-map__controls button *,
+    .panel-header__back *,
+    .panel-force-refresh * {
+      color: inherit !important;
+    }
+    .filter-button:hover,
+    .filter-button:active,
+    .unifi-network-map__controls button:hover,
+    .unifi-network-map__controls button:active,
+    .panel-header__back:hover,
+    .panel-header__back:active,
+    .panel-force-refresh:hover:not(:disabled),
+    .panel-force-refresh:active:not(:disabled) {
+      background: rgba(255, 255, 255, 0.1) !important;
+    }
+    .filter-button:not(.filter-button--active) {
+      opacity: 0.45;
+    }
   unifi-network-map { display: block; }
   unifi-network-map ha-card { display: flex; flex-direction: column; box-sizing: border-box; container-type: inline-size; }
   .unifi-network-map__layout { display: grid; grid-template-columns: minmax(0, 2.5fr) minmax(280px, 1fr); gap: 12px; padding: 12px; flex: 1; min-height: 0; height: 100%; }
   .unifi-network-map__viewport { position: relative; overflow: hidden; min-height: 300px; background: linear-gradient(135deg, #0b1016 0%, #111827 100%); border-radius: 12px; touch-action: none; contain: strict; isolation: isolate; height: 100%; }
   .unifi-network-map__viewport > svg { width: 100%; height: 100%; display: block; position: absolute; top: 0; left: 0; z-index: 0; }
   .unifi-network-map__viewport > svg, .unifi-network-map__viewport > svg * { pointer-events: bounding-box !important; }
+  /* Disable SVG effects on device artwork/platforms, without removing the art,
+     role colours, selection outlines, or link hover feedback. */
+  .unifi-network-map__viewport[data-icon-effects="off"] > svg [data-node-id],
+  .unifi-network-map__viewport[data-icon-effects="off"] > svg [data-node-id] * {
+    filter: none !important;
+    -webkit-filter: none !important;
+    box-shadow: none !important;
+    text-shadow: none !important;
+  }
   .unifi-icon { display: inline-flex; align-items: center; justify-content: center; line-height: 1; }
   .unifi-icon svg { width: 1em; height: 1em; stroke: currentColor; fill: none; }
   .unifi-network-map__controls { position: absolute; top: 8px; right: 8px; display: flex; gap: 6px; z-index: 3; }
-  .unifi-network-map__controls button { background: rgba(15, 23, 42, 0.9); color: #e5e7eb; border: 1px solid rgba(255,255,255,0.1); border-radius: 8px; padding: 6px 10px; font-size: 12px; cursor: pointer; backdrop-filter: blur(8px); transition: all 0.15s ease; }
-  .unifi-network-map__controls button:hover { background: rgba(59, 130, 246, 0.3); border-color: rgba(59, 130, 246, 0.5); }
+  .unifi-network-map__controls button,
+  .panel-force-refresh { background: rgba(15, 23, 42, 0.9); color: #e5e7eb; border: 1px solid rgba(255,255,255,0.1); border-radius: 8px; padding: 6px 10px; font-size: 12px; cursor: pointer; backdrop-filter: blur(8px); transition: all 0.15s ease; }
+  .unifi-network-map__controls button:hover,
+  .panel-force-refresh:hover:not(:disabled) { background: rgba(59, 130, 246, 0.3); border-color: rgba(59, 130, 246, 0.5); }
   .unifi-network-map__viewport > svg text, .unifi-network-map__viewport > svg g { cursor: pointer; }
   .unifi-network-map__viewport > svg path[data-edge] { cursor: pointer; transition: stroke-width 0.15s ease, filter 0.15s ease; pointer-events: stroke; }
   .unifi-network-map__viewport > svg path[data-edge-hitbox] { stroke: transparent; stroke-width: 14; fill: none; pointer-events: stroke; }
@@ -442,12 +521,34 @@ export const CARD_STYLES = `
     text-align: center;
   }
 
-  /* Filtered nodes and edges */
+  .filter-bar { flex-wrap: wrap; justify-content: center; max-width: calc(100% - 12px); }
+  .filter-button--active .filter-button__icon { color: var(--role-color) !important; }
+  .panel-header__badge[style*="--role-color"] { color: var(--role-color) !important; background: color-mix(in srgb, var(--role-color) 17%, transparent) !important; }
+  .unifi-network-map__viewport > svg .node--filtered,
+  .unifi-network-map__viewport > svg .node--filtered *,
+  .unifi-network-map__viewport > svg .edge--filtered,
+  .unifi-network-map__viewport > svg .edge--filtered * { pointer-events: none !important; }
+  .unifi-network-map__viewport > svg .wan-upstream[data-isp-tile] { pointer-events: none !important; }
+  .unifi-network-map__viewport > svg .wan-upstream [data-node-id]:not(.node--filtered),
+  .unifi-network-map__viewport > svg .wan-upstream [data-node-id]:not(.node--filtered) * { pointer-events: bounding-box !important; }
+  .unifi-network-map__tooltip[hidden] { display: none !important; }
+  /* Keep transitions on both the visible and filtered states. */
+  .unifi-network-map__viewport > svg [data-node-id],
+  .unifi-network-map__viewport > svg [data-edge-left][data-edge-right],
+  .unifi-network-map__viewport > svg [data-edge-hitbox],
+  .unifi-network-map__viewport > svg [data-isp-link] {
+    transition: opacity 0.2s ease, stroke-width 0.15s ease, filter 0.15s ease;
+  }
   .unifi-network-map__viewport > svg .node--filtered,
   .unifi-network-map__viewport > svg .edge--filtered {
     opacity: 0;
     pointer-events: none;
-    transition: opacity 0.2s ease;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .unifi-network-map__viewport > svg [data-node-id],
+    .unifi-network-map__viewport > svg [data-edge-left][data-edge-right],
+    .unifi-network-map__viewport > svg [data-edge-hitbox],
+    .unifi-network-map__viewport > svg [data-isp-link] { transition: none; }
   }
   .unifi-network-map__panel { padding: 0; background: linear-gradient(180deg, #1e293b 0%, #0f172a 100%); color: #e5e7eb; border-radius: 12px; font-size: 13px; overflow: hidden; display: flex; flex-direction: column; contain: strict; min-height: 0; height: 100%; }
   .unifi-network-map__tooltip { position: absolute; z-index: 2; background: rgba(15, 23, 42, 0.95); color: #fff; padding: 8px 12px; border-radius: 8px; font-size: 12px; pointer-events: none; border: 1px solid rgba(255,255,255,0.1); backdrop-filter: blur(8px); max-width: 280px; }
@@ -461,6 +562,11 @@ export const CARD_STYLES = `
   .panel-header { display: flex; align-items: center; gap: 12px; padding: 16px; background: rgba(0,0,0,0.2); border-bottom: 1px solid rgba(255,255,255,0.05); }
   .panel-header__back { background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.1); border-radius: 8px; color: #94a3b8; padding: 6px 10px; cursor: pointer; font-size: 14px; transition: all 0.15s ease; }
   .panel-header__back:hover { background: rgba(59, 130, 246, 0.2); color: #60a5fa; }
+  .panel-force-refresh { margin-left: auto; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; gap: 5px; line-height: 14px; font-family: inherit; white-space: nowrap; -webkit-tap-highlight-color: transparent; }
+  .panel-force-refresh:focus-visible { outline: 2px solid var(--primary-color, #3b82f6) !important; outline-offset: 2px; }
+  .panel-force-refresh:disabled { opacity: 1; cursor: pointer; }
+  .panel-force-refresh__icon { display: block; width: 14px; height: 14px; flex: 0 0 14px; transform-origin: center; }
+
   .panel-header__info { flex: 1; min-width: 0; }
   .panel-header__title { font-weight: 600; font-size: 15px; color: #f1f5f9; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .panel-header__badge { display: inline-flex; align-items: center; gap: 4px; margin-top: 4px; padding: 2px 8px; background: rgba(59, 130, 246, 0.15); color: #60a5fa; border-radius: 12px; font-size: 11px; text-transform: capitalize; }
@@ -680,7 +786,8 @@ export const CARD_STYLES = `
   }
 
   /* Light theme overrides */
-  ha-card[data-theme="light"] .unifi-network-map__controls button { background: rgba(226, 232, 240, 0.9); color: #0f172a; border-color: rgba(148, 163, 184, 0.5); }
+  ha-card[data-theme="light"] .unifi-network-map__controls button,
+  ha-card[data-theme="light"] .panel-force-refresh { background: rgba(226, 232, 240, 0.9); color: #0f172a; border-color: rgba(148, 163, 184, 0.5); }
   ha-card[data-theme="light"] .unifi-network-map__retry { background: #3b82f6; border-color: #3b82f6; color: #ffffff; }
   ha-card[data-theme="light"] .unifi-network-map__retry:hover { background: #2563eb; }
   ha-card[data-theme="light"] .unifi-network-map__error-text { color: #0f172a; }
@@ -732,8 +839,10 @@ export const CARD_STYLES = `
   /* UniFi theme - matches official UniFi Network application style */
   ha-card[data-theme="unifi"] { background: #f7f8fa; }
   ha-card[data-theme="unifi"] .unifi-network-map__viewport { background: #ffffff; border: 1px solid #e5e7eb; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05); }
-  ha-card[data-theme="unifi"] .unifi-network-map__controls button { background: #ffffff; color: #374151; border: 1px solid #e5e7eb; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05); }
-  ha-card[data-theme="unifi"] .unifi-network-map__controls button:hover { background: #f3f4f6; border-color: #006fff; color: #006fff; }
+  ha-card[data-theme="unifi"] .unifi-network-map__controls button,
+  ha-card[data-theme="unifi"] .panel-force-refresh { background: #ffffff; color: #374151; border: 1px solid #e5e7eb; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05); }
+  ha-card[data-theme="unifi"] .unifi-network-map__controls button:hover,
+  ha-card[data-theme="unifi"] .panel-force-refresh:hover:not(:disabled) { background: #f3f4f6; border-color: #006fff; color: #006fff; }
   ha-card[data-theme="unifi"] .unifi-network-map__retry { background: #006fff; border-color: #006fff; color: #ffffff; }
   ha-card[data-theme="unifi"] .unifi-network-map__retry:hover { background: #0058cc; }
   ha-card[data-theme="unifi"] .unifi-network-map__error-text { color: #374151; }
@@ -797,8 +906,10 @@ export const CARD_STYLES = `
   /* UniFi Dark theme - dark mode version of UniFi style */
   ha-card[data-theme="unifi-dark"] { background: #0d0d0d; }
   ha-card[data-theme="unifi-dark"] .unifi-network-map__viewport { background: #1a1a1a; border: 1px solid #2a2a2a; }
-  ha-card[data-theme="unifi-dark"] .unifi-network-map__controls button { background: #1a1a1a; color: #e5e5e5; border: 1px solid #2a2a2a; }
-  ha-card[data-theme="unifi-dark"] .unifi-network-map__controls button:hover { background: #252525; border-color: #006fff; color: #006fff; }
+  ha-card[data-theme="unifi-dark"] .unifi-network-map__controls button,
+  ha-card[data-theme="unifi-dark"] .panel-force-refresh { background: #1a1a1a; color: #e5e5e5; border: 1px solid #2a2a2a; }
+  ha-card[data-theme="unifi-dark"] .unifi-network-map__controls button:hover,
+  ha-card[data-theme="unifi-dark"] .panel-force-refresh:hover:not(:disabled) { background: #252525; border-color: #006fff; color: #006fff; }
   ha-card[data-theme="unifi-dark"] .unifi-network-map__panel { background: #1a1a1a; color: #e5e5e5; border: 1px solid #2a2a2a; }
   ha-card[data-theme="unifi-dark"] .panel-header { background: #151515; border-bottom: 1px solid #2a2a2a; }
   ha-card[data-theme="unifi-dark"] .panel-header__title { color: #ffffff; }

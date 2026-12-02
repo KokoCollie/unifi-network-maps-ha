@@ -43,4 +43,22 @@ describe("fetchWithAuth", () => {
 
     expect(result).toEqual({ error: "HTTP 401" });
   });
+
+  it("bypasses the cache when refreshing map data through Home Assistant", async () => {
+    const hassFetch = jest.fn().mockResolvedValue(okResponse("<svg></svg>"));
+    const { signal } = new AbortController();
+    const url = "/api/unifi_network_map/entry/svg";
+
+    const result = await fetchWithAuth(
+      url,
+      "token",
+      signal,
+      (response) => response.text(),
+      hassFetch,
+      "no-store",
+    );
+
+    expect(result).toEqual({ data: "<svg></svg>" });
+    expect(hassFetch).toHaveBeenCalledWith(url, { signal, cache: "no-store" });
+  });
 });

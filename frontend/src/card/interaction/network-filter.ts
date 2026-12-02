@@ -107,7 +107,7 @@ function parentsTowardGateways(
   return parents;
 }
 
-function buildNeighbors(edges: Edge[]): Map<string, string[]> {
+export function buildNeighbors(edges: Edge[]): Map<string, string[]> {
   const neighbors = new Map<string, string[]>();
   const link = (from: string, to: string) => {
     const list = neighbors.get(from);

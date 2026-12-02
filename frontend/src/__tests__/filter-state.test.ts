@@ -13,8 +13,9 @@ describe("filter-state", () => {
         gateway: true,
         switch: true,
         ap: true,
-        client: true,
-        other: true,
+        wired_client: true,
+        wireless_client: true,
+        isp: true,
       });
     });
   });
@@ -42,7 +43,7 @@ describe("filter-state", () => {
     });
 
     it("toggles each device type correctly", () => {
-      const types = ["gateway", "switch", "ap", "client", "other"] as const;
+      const types = ["gateway", "switch", "ap", "wired_client", "wireless_client", "isp"] as const;
       for (const type of types) {
         const state = createFilterState();
         const result = toggleFilter(state, type);
@@ -71,7 +72,7 @@ describe("filter-state", () => {
     });
 
     it("enables each device type correctly", () => {
-      const types = ["gateway", "switch", "ap", "client", "other"] as const;
+      const types = ["gateway", "switch", "ap", "wired_client", "wireless_client", "isp"] as const;
       for (const type of types) {
         const state = { ...createFilterState(), [type]: false };
         const result = enableFilter(state, type);

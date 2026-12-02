@@ -106,7 +106,7 @@ describe("card vlan_filter / ssid_filter (#321)", () => {
     const element = renderCard({ vlan_filter: [20] });
 
     expect(filterCount(element, "switch")).toBe("1");
-    expect(filterCount(element, "client")).toBe("1");
+    expect(filterCount(element, "wireless_client")).toBe("1");
   });
 
   it("shows the whole site without a network filter", () => {
@@ -122,7 +122,7 @@ describe("card vlan_filter / ssid_filter (#321)", () => {
 
     expect(overviewTotal(element)).toBe("4");
     expect(rows.Switches).toBe("1");
-    expect(rows.Clients).toBe("1");
+    expect(rows["Wireless Clients"]).toBe("1");
     expect(rows.Online).toBe("1");
     expect(rows.Offline).toBe("0");
   });

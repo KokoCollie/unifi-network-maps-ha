@@ -1,5 +1,15 @@
+import {
+  ISP_NODE_ID,
+  ROLE_COLORS,
+  ROLE_LABELS,
+  ROLE_PLURALS,
+  MAP_ROLES,
+  parseRole,
+  visibleRoleCounts,
+  type DeviceRoles,
+  type MapRole,
+} from "../shared/device-roles";
 import type {
-  DeviceCounts,
   EdgeConnection,
   MapPayload,
   Neighbor,
@@ -21,7 +31,12 @@ import { formatEntityState } from "../shared/entity-state";
 import { extractPortInfo, portSortNumber } from "../shared/port-label";
 import { CLIENT_SUBTYPES } from "../interaction/filter-state";
 
+export type IspInfo = { name: string; lines: string[]; gateway: string | null };
 export type PanelContext = {
+  roles?: DeviceRoles;
+  ispInfo?: IspInfo | null;
+  ispStats?: Record<string, string>;
+  forceRefreshing?: boolean;
   payload?: MapPayload;
   selectedNode?: string;
   activeTab: "overview" | "stats" | "actions";
@@ -43,7 +58,41 @@ export function renderPanelContent(context: PanelContext, helpers: PanelHelpers)
   if (!context.selectedNode) {
     return renderMapOverview(context, helpers);
   }
+  if (context.selectedNode === ISP_NODE_ID) return renderIspPanel(context, helpers);
   return renderNodePanel(context, context.selectedNode, helpers);
+}
+function renderIspPanel(context: PanelContext, helpers: PanelHelpers) {
+  const info = context.ispInfo ?? { name: "ISP", lines: [], gateway: null };
+  const esc = (value: unknown) => helpers.escapeHtml(String(value));
+  const row = (label: string, value: string) =>
+    `<div class="stats-row"><span class="stats-row__label">${esc(label)}</span><span class="stats-row__value">${esc(value)}</span></div>`;
+  const section = (title: string, rows: string) =>
+    `<div class="panel-section"><div class="panel-section__title">${esc(title)}</div><div class="stats-list">${rows}</div></div>`;
+  const lines = info.lines;
+  const overview =
+    section(
+      "Internet connection",
+      row("Provider", info.name) +
+        lines
+          .map((line) => {
+            const match = line.match(/^(WAN\d*)\s*:\s*(.*)$/i);
+            const ip =
+              /^(?:\d{1,3}\.){3}\d{1,3}$/.test(line) || /^[0-9a-f:]+:[0-9a-f:]+$/i.test(line);
+            return match
+              ? row(match[1], match[2])
+              : row(ip ? "WAN IP address" : "WAN information", line);
+          })
+          .join(""),
+    ) + connectedGateway(info, context, helpers);
+  const stats = Object.entries(context.ispStats ?? {})
+    .map(([label, state]) => row(label, state))
+    .join("");
+  return `<div class="panel-header"><button type="button" class="panel-header__back" data-action="back">←</button><div class="panel-header__info"><div class="panel-header__title-row"><span class="panel-header__title">${esc(info.name)}</span></div><div class="panel-header__badge" style="--role-color:${ROLE_COLORS.isp}">${helpers.getNodeTypeIcon("isp")} ISP</div></div></div><div class="panel-tabs"><button type="button" class="panel-tab ${context.activeTab !== "stats" ? "panel-tab--active" : ""}" data-tab="overview">${helpers.localize("panel.tabs.overview")}</button><button type="button" class="panel-tab ${context.activeTab === "stats" ? "panel-tab--active" : ""}" data-tab="stats">${helpers.localize("panel.tabs.stats")}</button></div><div class="panel-tab-content">${context.activeTab === "stats" ? section("WAN statistics", stats || '<div class="panel-empty__text">No WAN statistics are available. You can add Home Assistant sensor entity IDs under isp_stats in the card YAML.</div>') + section("Reported WAN information", lines.map((line) => row("WAN", line)).join("") || row("WAN", "Unavailable")) : overview}</div>`;
+}
+function connectedGateway(info: IspInfo, context: PanelContext, helpers: PanelHelpers) {
+  return info.gateway
+    ? `<div class="panel-section"><div class="panel-section__title">Connected gateway</div><div class="neighbor-list neighbor-list--compact">${renderNeighborItem({ name: info.gateway }, context.payload?.node_names ?? {}, helpers)}</div></div>`
+    : "";
 }
 
 function renderMapOverview(context: PanelContext, helpers: PanelHelpers): string {
@@ -55,16 +104,22 @@ function renderMapOverview(context: PanelContext, helpers: PanelHelpers): string
       </div>
     `;
   }
-  const nodeTypes = context.payload.node_types ?? {};
+  const nodeTypes = context.roles ?? {};
   const nodes = onlyVisible(Object.keys(nodeTypes), context.visibleNodes);
   const nodeStatus = visibleStatus(context.payload.node_status ?? {}, context.visibleNodes);
 
-  const deviceCounts = countDevicesByType(nodes, nodeTypes);
+  const deviceCounts = visibleRoleCounts(
+    Object.fromEntries(nodes.map((id) => [id, nodeTypes[id]])),
+  );
   const statusCounts = countNodeStatus(nodeStatus);
 
   return `
     <div class="panel-header">
       <div class="panel-header__title">${helpers.localize("panel.overview")}</div>
+      <button type="button" class="panel-force-refresh" data-action="force-refresh" title="Fetch fresh topology from UniFi" aria-label="Force refresh network topology" ${context.forceRefreshing ? 'disabled aria-busy="true"' : ""}>
+        <svg class="panel-force-refresh__icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.3 6.7"/><path d="M20 4v7h-7"/></svg>
+        <span>Refresh</span>
+      </button>
     </div>
     ${renderNodeCount(nodes.length, helpers)}
     ${renderOverviewStatusSection(statusCounts, helpers)}
@@ -91,7 +146,8 @@ function renderNodePanel(context: PanelContext, name: string, helpers: PanelHelp
   }
 
   const nodeType = context.payload.node_types?.[name] ?? "unknown";
-  const typeIcon = helpers.getNodeTypeIcon(nodeType);
+  const role = panelRole(context, name, nodeType);
+  const typeIcon = helpers.getNodeTypeIcon(role);
   const status = context.payload.node_status?.[name];
   const statusBadge = status ? helpers.getStatusBadgeHtml(status.state) : "";
 
@@ -103,7 +159,7 @@ function renderNodePanel(context: PanelContext, name: string, helpers: PanelHelp
           <span class="panel-header__title">${safeName}</span>
           ${statusBadge}
         </div>
-        <div class="panel-header__badge">${typeIcon} ${helpers.escapeHtml(nodeType)}</div>
+        <div class="panel-header__badge" data-device-role="${role}" style="--role-color:${ROLE_COLORS[role]}">${typeIcon} ${ROLE_LABELS[role]}</div>
       </div>
     </div>
     <div class="panel-tabs">
@@ -735,47 +791,17 @@ function renderOverviewStatusSection(counts: StatusCounts, helpers: PanelHelpers
   `;
 }
 
-function renderOverviewDeviceBreakdown(counts: DeviceCounts, helpers: PanelHelpers): string {
-  const items: Array<{ key: keyof DeviceCounts; icon: string; label: string }> = [
-    {
-      key: "gateways",
-      icon: helpers.getIcon("node-gateway"),
-      label: helpers.localize("panel.device_type.gateways"),
-    },
-    {
-      key: "switches",
-      icon: helpers.getIcon("node-switch"),
-      label: helpers.localize("panel.device_type.switches"),
-    },
-    {
-      key: "aps",
-      icon: helpers.getIcon("node-ap"),
-      label: helpers.localize("panel.device_type.access_points"),
-    },
-    {
-      key: "clients",
-      icon: helpers.getIcon("node-client"),
-      label: helpers.localize("panel.device_type.clients"),
-    },
-    {
-      key: "other",
-      icon: helpers.getIcon("node-other"),
-      label: helpers.localize("panel.device_type.other"),
-    },
-  ];
-  const rows = items
-    .filter((item) => counts[item.key] > 0)
+function renderOverviewDeviceBreakdown(
+  counts: Record<MapRole, number>,
+  helpers: PanelHelpers,
+): string {
+  const rows = MAP_ROLES.filter((role) => counts[role] > 0)
     .map(
-      (item) =>
-        `<div class="device-row"><span class="device-row__icon">${item.icon}</span><span class="device-row__label">${item.label}</span><span class="device-row__count">${counts[item.key]}</span></div>`,
+      (role) =>
+        `<div class="device-row"><span class="device-row__icon" style="color:${ROLE_COLORS[role]}">${helpers.getNodeTypeIcon(role)}</span><span class="device-row__label">${ROLE_PLURALS[role]}</span><span class="device-row__count">${counts[role]}</span></div>`,
     )
     .join("");
-  return `
-    <div class="panel-section">
-      <div class="panel-section__title">${helpers.localize("panel.device_breakdown")}</div>
-      <div class="device-list">${rows}</div>
-    </div>
-  `;
+  return `<div class="panel-section"><div class="panel-section__title">${helpers.localize("panel.device_breakdown")}</div><div class="device-list">${rows}</div></div>`;
 }
 
 function isClientType(type: string): boolean {
@@ -796,18 +822,6 @@ function visibleStatus(
   return Object.fromEntries(Object.entries(nodeStatus).filter(([node]) => visibleNodes.has(node)));
 }
 
-function countDevicesByType(nodes: string[], nodeTypes: Record<string, string>): DeviceCounts {
-  return {
-    gateways: nodes.filter((n) => nodeTypes[n] === "gateway").length,
-    switches: nodes.filter((n) => nodeTypes[n] === "switch").length,
-    aps: nodes.filter((n) => nodeTypes[n] === "ap").length,
-    clients: nodes.filter((n) => isClientType(nodeTypes[n])).length,
-    other: nodes.filter(
-      (n) => !["gateway", "switch", "ap"].includes(nodeTypes[n]) && !isClientType(nodeTypes[n]),
-    ).length,
-  };
-}
-
 function countNodeStatus(nodeStatus: Record<string, NodeStatus>): StatusCounts {
   const values = Object.values(nodeStatus);
   return {
@@ -826,4 +840,8 @@ function getNodeVlanInfo(name: string, payload?: MapPayload): VlanInfo | null {
     return null;
   }
   return payload.vlan_info[vlanId] ?? null;
+}
+
+function panelRole(context: PanelContext, name: string, nodeType: string) {
+  return context.roles?.[name] ?? parseRole(nodeType) ?? "wired_client";
 }

@@ -243,7 +243,7 @@ export function renderEdgeTooltip(
   return rows.join("");
 }
 
-function buildEdgeLookup(edges: Edge[]): Map<string, Edge> {
+export function buildEdgeLookup(edges: Edge[]): Map<string, Edge> {
   const map = new Map<string, Edge>();
   edges.forEach((edge) => {
     map.set(edgeKey(edge.left, edge.right), edge);

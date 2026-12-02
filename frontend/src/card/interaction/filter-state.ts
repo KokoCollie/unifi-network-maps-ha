@@ -1,4 +1,5 @@
-import type { DeviceType, DeviceTypeFilters } from "../core/types";
+import { MAP_ROLES, type MapRole } from "../shared/device-roles";
+import type { DeviceType } from "../core/types";
 
 /**
  * Client subtypes from the unifi-topology payload.
@@ -17,24 +18,24 @@ export const CLIENT_SUBTYPES = [
   "client_cluster",
 ] as const;
 
-export function createFilterState(): DeviceTypeFilters {
-  return {
-    gateway: true,
-    switch: true,
-    ap: true,
-    client: true,
-    other: true,
-  };
+export function createFilterState(): Record<MapRole, boolean> {
+  return Object.fromEntries(MAP_ROLES.map((role) => [role, true])) as Record<MapRole, boolean>;
 }
 
-export function toggleFilter(state: DeviceTypeFilters, type: DeviceType): DeviceTypeFilters {
+export function toggleFilter(
+  state: Record<MapRole, boolean>,
+  type: MapRole,
+): Record<MapRole, boolean> {
   return {
     ...state,
     [type]: !state[type],
   };
 }
 
-export function enableFilter(state: DeviceTypeFilters, type: DeviceType): DeviceTypeFilters {
+export function enableFilter(
+  state: Record<MapRole, boolean>,
+  type: MapRole,
+): Record<MapRole, boolean> {
   if (state[type]) {
     return state;
   }

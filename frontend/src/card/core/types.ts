@@ -9,6 +9,12 @@ export type HassConnection = {
 };
 
 export type Hass = {
+  callService?: (
+    domain: string,
+    service: string,
+    data: Record<string, unknown>,
+  ) => Promise<unknown>;
+  states?: Record<string, { state: string; attributes?: { unit_of_measurement?: string } }>;
   auth?: {
     data?: {
       access_token?: string;
@@ -20,6 +26,15 @@ export type Hass = {
 };
 
 export type CardConfig = {
+  icon_effects?: boolean;
+  animate_view_controls?: boolean;
+  color_links_by_role?: boolean;
+  deduplicate_links?: boolean;
+  device_icons?: Record<string, string>;
+  device_roles?: Record<string, string>;
+  isp_icon?: string;
+  isp_name?: string;
+  isp_stats?: Record<string, string>;
   type?: string;
   entry_id?: string;
   svg_url?: string;
@@ -113,6 +128,7 @@ export type FormSchemaEntry = {
   name: string;
   required?: boolean;
   selector: {
+    boolean?: Record<string, never>;
     select?: {
       mode: string;
       options: Array<{ label: string; value: string }>;
@@ -206,6 +222,7 @@ export type MapPayload = {
   node_ssids?: Record<string, string>;
   vlan_info?: Record<number, VlanInfo>;
   ap_client_counts?: Record<string, number>;
+  client_details?: Record<string, { connected_to_mac?: string }>;
   device_details?: Record<string, DeviceDetails>;
   device_ports?: Record<string, DevicePort[]>;
   vpn_tunnels?: VpnTunnel[];

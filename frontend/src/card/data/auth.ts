@@ -16,12 +16,13 @@ export async function fetchWithAuth<T>(
   signal: AbortSignal,
   parseResponse: (response: Response) => Promise<T>,
   hassFetch?: HassFetch,
+  cache?: RequestCache,
 ): Promise<AuthFetchResult<T>> {
   if (!token) {
     return { error: MISSING_AUTH_ERROR };
   }
   try {
-    const response = await sendAuthenticated(url, token, signal, hassFetch);
+    const response = await sendAuthenticated(url, token, signal, hassFetch, cache);
     if (!response.ok) {
       throw new Error(`HTTP ${response.status}`);
     }
@@ -39,13 +40,18 @@ function sendAuthenticated(
   url: string,
   token: string,
   signal: AbortSignal,
-  hassFetch?: HassFetch,
+  hassFetch: HassFetch | undefined,
+  cache: RequestCache | undefined,
 ): Promise<Response> {
+  const options: RequestInit = { signal };
+  if (cache !== undefined) {
+    options.cache = cache;
+  }
   if (hassFetch) {
-    return hassFetch(url, { signal });
+    return hassFetch(url, options);
   }
   return fetch(url, {
+    ...options,
     headers: { Authorization: `Bearer ${token}` },
-    signal,
   });
 }

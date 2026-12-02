@@ -1,13 +1,8 @@
 import "../unifi-network-map";
+import type { CardConfig } from "../card/core/types";
 
 export type ConfigurableCard = HTMLElement & {
-  setConfig: (config: {
-    svg_url?: string;
-    data_url?: string;
-    entry_id?: string;
-    theme?: "dark" | "light" | "unifi" | "unifi-dark";
-    card_height?: string | number;
-  }) => void;
+  setConfig: (config: CardConfig) => void;
   connectedCallback?: () => void;
   disconnectedCallback?: () => void;
   hass?: {

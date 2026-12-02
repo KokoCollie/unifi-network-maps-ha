@@ -16,6 +16,10 @@ import type { CardConfig, ConfigEntry, FormSchemaEntry, Hass } from "./types";
 type FilterList = Array<number | string>;
 
 type EditorUpdate = {
+  icon_effects: boolean;
+  animate_view_controls: boolean;
+  color_links_by_role: boolean;
+  deduplicate_links: boolean;
   entry_id: string;
   theme: NonNullable<CardConfig["theme"]>;
   svg_theme: NonNullable<CardConfig["svg_theme"]>;
@@ -119,6 +123,10 @@ export class UnifiNetworkMapEditor extends HTMLElement {
       theme: "unifi",
       svg_theme: "unifi",
       icon_set: "modern",
+      icon_effects: true,
+      animate_view_controls: true,
+      color_links_by_role: false,
+      deduplicate_links: false,
       card_height: "",
       vlan_filter: "",
       ssid_filter: "",
@@ -135,6 +143,10 @@ export class UnifiNetworkMapEditor extends HTMLElement {
     if (cfg.theme !== undefined) result.theme = cfg.theme;
     if (cfg.svg_theme !== undefined) result.svg_theme = cfg.svg_theme;
     if (cfg.icon_set !== undefined) result.icon_set = cfg.icon_set;
+    result.icon_effects = cfg.icon_effects !== false;
+    result.animate_view_controls = cfg.animate_view_controls !== false;
+    result.color_links_by_role = cfg.color_links_by_role === true;
+    result.deduplicate_links = cfg.deduplicate_links === true;
     if (cfg.card_height !== undefined) result.card_height = cfg.card_height;
     for (const field of NETWORK_FILTER_FIELDS) {
       result[field] = this._filterFormText(field);
@@ -200,6 +212,7 @@ export class UnifiNetworkMapEditor extends HTMLElement {
       theme: this._config?.theme ?? "unifi",
       svg_theme: this._config?.svg_theme ?? "unifi",
       icon_set: this._config?.icon_set ?? "modern",
+      ...presentationOptions(this._config),
       vlan_filter: this._storedFilter("vlan_filter"),
       ssid_filter: this._storedFilter("ssid_filter"),
     });
@@ -213,6 +226,7 @@ export class UnifiNetworkMapEditor extends HTMLElement {
       theme: update.theme,
       svg_theme: update.svg_theme,
       icon_set: update.icon_set,
+      ...presentationOptions(update),
       card_height: update.card_height,
     };
     for (const field of NETWORK_FILTER_FIELDS) {
@@ -257,6 +271,10 @@ export class UnifiNetworkMapEditor extends HTMLElement {
           theme?: string;
           svg_theme?: string;
           icon_set?: string;
+          icon_effects?: boolean;
+          animate_view_controls?: boolean;
+          color_links_by_role?: boolean;
+          deduplicate_links?: boolean;
           card_height?: string | number;
           vlan_filter?: string;
           ssid_filter?: string;
@@ -273,6 +291,7 @@ export class UnifiNetworkMapEditor extends HTMLElement {
       theme: normalizeTheme(themeValue),
       svg_theme: normalizeSvgTheme(svgThemeValue),
       icon_set: normalizeIconSet(iconSetValue),
+      ...presentationOptions(this._config, detail.value),
       card_height: cardHeight,
       vlan_filter: this._resolveFilter("vlan_filter", detail.value),
       ssid_filter: this._resolveFilter("ssid_filter", detail.value),
@@ -308,12 +327,16 @@ export class UnifiNetworkMapEditor extends HTMLElement {
   }
 
   private _sameBaseConfig(update: EditorUpdate): boolean {
+    const config = this._config ?? {};
     return (
-      this._config?.entry_id === update.entry_id &&
-      this._config?.theme === update.theme &&
-      this._config?.svg_theme === update.svg_theme &&
-      this._config?.icon_set === update.icon_set &&
-      this._config?.card_height === update.card_height
+      config.entry_id === update.entry_id &&
+      config.theme === update.theme &&
+      config.svg_theme === update.svg_theme &&
+      config.icon_set === update.icon_set &&
+      Object.entries(presentationOptions(this._config)).every(
+        ([key, value]) => value === update[key as keyof EditorUpdate],
+      ) &&
+      config.card_height === update.card_height
     );
   }
 
@@ -322,6 +345,19 @@ export class UnifiNetworkMapEditor extends HTMLElement {
       sameFilterList(this._storedFilter(field), update[field]),
     );
   }
+}
+
+type PresentationOptions = Pick<
+  CardConfig,
+  "icon_effects" | "animate_view_controls" | "color_links_by_role" | "deduplicate_links"
+>;
+function presentationOptions(config: PresentationOptions = {}, value: PresentationOptions = {}) {
+  return {
+    icon_effects: (value.icon_effects ?? config.icon_effects) !== false,
+    animate_view_controls: (value.animate_view_controls ?? config.animate_view_controls) !== false,
+    color_links_by_role: (value.color_links_by_role ?? config.color_links_by_role) === true,
+    deduplicate_links: (value.deduplicate_links ?? config.deduplicate_links) === true,
+  };
 }
 
 function isFilterField(name: string): name is NetworkFilterField {
