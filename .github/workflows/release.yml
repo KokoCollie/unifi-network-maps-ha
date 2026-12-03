@@ -1,0 +1,71 @@
+name: Release
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: >-
+      github.repository == 'KokoCollie/unifi-network-maps-ha' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+
+      - name: Determine release tag
+        id: version
+        run: |
+          version=$(cat VERSION)
+          tag="v${version}-custom"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Release $tag already exists; nothing to do."
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Check hacs.json filename matches VERSION
+        if: steps.version.outputs.exists == 'false'
+        id: zip
+        run: |
+          zip_name=$(python3 -c 'import json; print(json.load(open("hacs.json"))["filename"])')
+          expected="unifi-network-maps-ha-${{ steps.version.outputs.version }}.zip"
+          if [ "$zip_name" != "$expected" ]; then
+            echo "::error::hacs.json filename is '$zip_name', expected '$expected'"
+            exit 1
+          fi
+          echo "path=dist/$zip_name" >> "$GITHUB_OUTPUT"
+
+      - name: Build release zip
+        if: steps.version.outputs.exists == 'false'
+        run: |
+          mkdir -p dist
+          python3 scripts/build_release_zip.py "${{ steps.zip.outputs.path }}"
+
+      - name: Create release
+        if: steps.version.outputs.exists == 'false'
+        run: |
+          tag="${{ steps.version.outputs.tag }}"
+          gh release create "$tag" "${{ steps.zip.outputs.path }}" \
+            --target "$HEAD_SHA" \
+            --title "$tag" \
+            --generate-notes \
+            --latest
