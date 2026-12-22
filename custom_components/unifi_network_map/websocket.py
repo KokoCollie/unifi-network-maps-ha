@@ -2,8 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import voluptuous as vol
 from homeassistant.components import websocket_api
@@ -18,6 +17,9 @@ from .device_connections import (
     parse_device_connections,
 )
 from .enrichment import get_or_build_enriched_payload
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
 
 
 def async_register_websocket_api(hass: HomeAssistant) -> None:

@@ -279,7 +279,8 @@ def _can_apply_connection(
         child, parent, automatic_uplinks, manual_uplinks
     ):
         LOGGER.warning(
-            "renderer manual_connection_skipped reason=cycle child=%s parent=%s",
+            "renderer manual_connection_skipped"
+            " reason=cycle child=%s parent=%s",
             child,
             parent,
         )
