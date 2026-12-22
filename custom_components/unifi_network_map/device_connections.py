@@ -177,9 +177,7 @@ def _connection_entries(value: object) -> Mapping[object, object]:
     if value is None:
         return {}
     if not isinstance(value, Mapping):
-        raise DeviceConnectionsError(
-            "Device connections must be a mapping"
-        )
+        raise DeviceConnectionsError("Device connections must be a mapping")
     if "device_connections" in value:
         if len(value) != 1:
             raise DeviceConnectionsError("Unexpected top-level YAML fields")
@@ -187,9 +185,7 @@ def _connection_entries(value: object) -> Mapping[object, object]:
     if value is None:
         return {}
     if not isinstance(value, Mapping):
-        raise DeviceConnectionsError(
-            "device_connections must be a mapping"
-        )
+        raise DeviceConnectionsError("device_connections must be a mapping")
     return value
 
 
@@ -328,9 +324,7 @@ def _find_edge(edges: list[Edge], pair: tuple[str, str]) -> Edge | None:
     )
 
 
-def _parent_from_map(
-    child: str, parent_map: Mapping[str, str]
-) -> str | None:
+def _parent_from_map(child: str, parent_map: Mapping[str, str]) -> str | None:
     child_key = _identifier_key(child)
     return next(
         (
@@ -356,9 +350,9 @@ def _would_create_parent_cycle(
         if current_key == child_key or current_key in visited:
             return True
         visited.add(current_key)
-        current = _parent_from_map(current, manual_uplinks) or _parent_from_map(
-            current, automatic_uplinks
-        )
+        current = _parent_from_map(
+            current, manual_uplinks
+        ) or _parent_from_map(current, automatic_uplinks)
     return False
 
 

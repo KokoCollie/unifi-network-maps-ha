@@ -161,7 +161,11 @@ jobs:
     # Skip on Dependabot PRs: they only touch lockfiles and dep versions,
     # never the repo structure HACS validates. Avoids a benign-but-noisy
     # race where the action runs after the branch is deleted on merge.
-    if: github.actor != 'dependabot[bot]'
+    # Skip on forks: HACS checks repository settings (issues, topics) that
+    # only the upstream repository is expected to satisfy.
+    if: >-
+      github.actor != 'dependabot[bot]' &&
+      github.repository == 'merlijntishauser/unifi-network-maps-ha'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7

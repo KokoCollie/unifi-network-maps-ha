@@ -12,7 +12,9 @@ describe("filter-state", () => {
       expect(state).toEqual({
         gateway: true,
         switch: true,
+        server: true,
         ap: true,
+        virtual_machine: true,
         wired_client: true,
         wireless_client: true,
         isp: true,

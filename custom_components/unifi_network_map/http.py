@@ -66,7 +66,9 @@ class UniFiNetworkMapSvgView(HomeAssistantView):  # type: ignore[reportUntypedBa
         svg_theme = request.query.get("svg_theme")
         icon_set = request.query.get("icon_set")
         device_connections = _device_connections_from_request(request)
-        if (svg_theme or icon_set or device_connections) and coordinator is not None:
+        if (
+            svg_theme or icon_set or device_connections
+        ) and coordinator is not None:
             render_args = (
                 data,
                 coordinator.settings,

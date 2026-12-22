@@ -387,13 +387,6 @@ function applyNodeIcon(node, payload, sources) {
   const originalY = icon.getAttribute("y");
   const type = node.getAttribute("data-node-type") ?? getNodeType(payload, id);
   const shouldAlignAccessPoint = type === "ap" && source !== isoPackImages.tower;
-  if (shouldAlignAccessPoint) {
-    icon.addEventListener(
-      "load",
-      () => requestAnimationFrame(() => alignAccessPointIcon(node, icon)),
-      { once: true }
-    );
-  }
   icon.addEventListener(
     "error",
     () => {
@@ -405,10 +398,16 @@ function applyNodeIcon(node, payload, sources) {
     { once: true }
   );
   icon.setAttribute("href", source);
-  if (shouldAlignAccessPoint) {
-    alignAccessPointIcon(node, icon);
-    requestAnimationFrame(() => alignAccessPointIcon(node, icon));
-  }
+  if (shouldAlignAccessPoint) scheduleAccessPointAlignment(node, icon);
+}
+function scheduleAccessPointAlignment(node, icon) {
+  icon.addEventListener(
+    "load",
+    () => requestAnimationFrame(() => alignAccessPointIcon(node, icon)),
+    { once: true }
+  );
+  alignAccessPointIcon(node, icon);
+  requestAnimationFrame(() => alignAccessPointIcon(node, icon));
 }
 
 // node_modules/dompurify/dist/purify.es.mjs
@@ -10500,7 +10499,7 @@ function isFilterField(name) {
 }
 
 // src/unifi-network-map.ts
-var CARD_VERSION = "$npm_package_version";
+var CARD_VERSION = "0.5.15";
 customElements.define("unifi-network-map", UnifiNetworkMapCard);
 customElements.define("unifi-network-map-editor", UnifiNetworkMapEditor);
 window.customCards = window.customCards || [];

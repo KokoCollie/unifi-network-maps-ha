@@ -363,7 +363,7 @@ describe("unifi-network-map card panel", () => {
     const card = element as unknown as { _getNodeTypeIcon: (type: string) => string };
     expect(card._getNodeTypeIcon("gateway")).toContain("🌐");
     expect(card._getNodeTypeIcon("switch")).toContain("🔀");
-    expect(card._getNodeTypeIcon("ap")).toContain("📶");
+    expect(card._getNodeTypeIcon("ap")).toContain('fill="currentColor"');
     expect(card._getNodeTypeIcon("client")).toContain("💻");
     expect(card._getNodeTypeIcon("unknown")).toContain("📦");
   });

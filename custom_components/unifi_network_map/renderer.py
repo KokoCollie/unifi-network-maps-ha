@@ -228,7 +228,9 @@ def _build_automatic_uplink_map(
             client, "sw_mac"
         )
         if client_mac and isinstance(parent_mac, str) and parent_mac.strip():
-            uplinks.setdefault(client_mac.strip().lower(), parent_mac.strip().lower())
+            uplinks.setdefault(
+                client_mac.strip().lower(), parent_mac.strip().lower()
+            )
     return uplinks
 
 

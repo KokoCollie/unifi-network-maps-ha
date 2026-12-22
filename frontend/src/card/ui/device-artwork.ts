@@ -207,13 +207,6 @@ function applyNodeIcon(
   const originalY = icon.getAttribute("y");
   const type = node.getAttribute("data-node-type") ?? getNodeType(payload, id);
   const shouldAlignAccessPoint = type === "ap" && source !== isoPackImages.tower;
-  if (shouldAlignAccessPoint) {
-    icon.addEventListener(
-      "load",
-      () => requestAnimationFrame(() => alignAccessPointIcon(node, icon)),
-      { once: true },
-    );
-  }
   icon.addEventListener(
     "error",
     () => {
@@ -225,8 +218,15 @@ function applyNodeIcon(
     { once: true },
   );
   icon.setAttribute("href", source);
-  if (shouldAlignAccessPoint) {
-    alignAccessPointIcon(node, icon);
-    requestAnimationFrame(() => alignAccessPointIcon(node, icon));
-  }
+  if (shouldAlignAccessPoint) scheduleAccessPointAlignment(node, icon);
+}
+// Re-align once the replacement artwork has loaded and its size is known.
+function scheduleAccessPointAlignment(node: Element, icon: SVGImageElement) {
+  icon.addEventListener(
+    "load",
+    () => requestAnimationFrame(() => alignAccessPointIcon(node, icon)),
+    { once: true },
+  );
+  alignAccessPointIcon(node, icon);
+  requestAnimationFrame(() => alignAccessPointIcon(node, icon));
 }

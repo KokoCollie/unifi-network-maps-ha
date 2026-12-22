@@ -124,4 +124,6 @@ def _build_payload(
     if data is None:
         return {}
     payload = get_or_build_enriched_payload(hass, entry_id, data.payload)
-    return apply_device_connections_to_payload(payload, device_connections or {})
+    return apply_device_connections_to_payload(
+        payload, device_connections or {}
+    )

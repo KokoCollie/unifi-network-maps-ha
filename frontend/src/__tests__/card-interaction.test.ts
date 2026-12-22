@@ -654,10 +654,21 @@ describe("filter bar", () => {
   it("uses SVG heroicons for unifi-dark theme", () => {
     const { nodeTypeIcon } = require("../card/ui/icons");
 
-    const icon = nodeTypeIcon("ap", "unifi-dark");
+    const icon = nodeTypeIcon("switch", "unifi-dark");
     expect(icon).toContain("unifi-icon--hero");
     expect(icon).toContain("<svg");
     expect(icon).toContain("viewBox");
-    expect(icon).not.toContain("📶");
+    expect(icon).not.toContain("🔀");
+  });
+
+  it("uses MDI icons for access points in every theme", () => {
+    const { nodeTypeIcon } = require("../card/ui/icons");
+
+    for (const theme of ["light", "unifi", "unifi-dark"]) {
+      const icon = nodeTypeIcon("ap", theme);
+      expect(icon).toContain('fill="currentColor"');
+      expect(icon).not.toContain("unifi-icon--hero");
+      expect(icon).not.toContain("📶");
+    }
   });
 });
