@@ -19,6 +19,7 @@ import {
 import { applyDeviceIcons, renderIspTile } from "../ui/device-artwork";
 import { deduplicateSvgLinks, deduplicatedPayload } from "../data/deduplicate-links";
 import {
+  applyDeviceTileHeights,
   alignShallowTileBases,
   applyDeviceRoles,
   applyTileBorders,
@@ -136,12 +137,13 @@ export class UnifiNetworkMapCard extends HTMLElement {
 
   setConfig(config: CardConfig) {
     const prevEntryId = this._config?.entry_id;
+    const prevDeviceConnections = JSON.stringify(this._config?.device_connections ?? {});
     this._config = normalizeConfig(config);
     const nextEntryId = this._config?.entry_id;
     const entryChanged = prevEntryId !== nextEntryId;
+    const connectionsChanged =
+      prevDeviceConnections !== JSON.stringify(this._config.device_connections ?? {});
     if (entryChanged) {
-      this._stopWebSocketSubscription();
-      this._stopStatusPolling();
       this._payload = undefined;
       this._deviceRoles = {};
       this._ispInfo = null;
@@ -155,9 +157,11 @@ export class UnifiNetworkMapCard extends HTMLElement {
       this._selection = createSelectionState();
       this._filterState = createFilterState();
       this._activeTab = "overview";
-      if (this.isConnected) {
-        void this._startWebSocketSubscription();
-      }
+    }
+    if (entryChanged || connectionsChanged) {
+      this._stopWebSocketSubscription();
+      this._stopStatusPolling();
+      if (this.isConnected) void this._startWebSocketSubscription();
     }
     this._render();
   }
@@ -225,15 +229,23 @@ export class UnifiNetworkMapCard extends HTMLElement {
 
     const entryId = this._config.entry_id;
     const subscriptionVersion = ++this._wsSubscriptionVersion;
-    const result = await subscribeMapUpdates(this._hass, entryId, (payload) => {
-      if (subscriptionVersion !== this._wsSubscriptionVersion || entryId !== this._config?.entry_id)
-        return;
-      // The manual refresh loads an atomic SVG/payload pair. Do not rewire the old SVG with an intermediate push.
-      if (this._forceRefreshing) return;
-      this._payload = payload;
-      this._lastDataUrl = this._config?.data_url;
-      this._applyPayloadUpdate();
-    });
+    const result = await subscribeMapUpdates(
+      this._hass,
+      entryId,
+      (payload) => {
+        if (
+          subscriptionVersion !== this._wsSubscriptionVersion ||
+          entryId !== this._config?.entry_id
+        )
+          return;
+        // The manual refresh loads an atomic SVG/payload pair. Do not rewire the old SVG with an intermediate push.
+        if (this._forceRefreshing) return;
+        this._payload = payload;
+        this._lastDataUrl = this._config?.data_url;
+        this._applyPayloadUpdate();
+      },
+      this._config.device_connections,
+    );
 
     if (subscriptionVersion !== this._wsSubscriptionVersion || entryId !== this._config?.entry_id) {
       if (result.subscribed) {
@@ -700,7 +712,7 @@ export class UnifiNetworkMapCard extends HTMLElement {
 
     for (const type of this._filterDeviceTypes()) {
       const count = counts[type] ?? 0;
-      // Keep all six controls available even if a role currently has no devices.
+      // Keep all eight controls available even if a role currently has no devices.
       const button = this._getFilterButton(filterBar, type);
       this._updateFilterButton(button, {
         type,
@@ -1028,11 +1040,12 @@ export class UnifiNetworkMapCard extends HTMLElement {
     if (panel) this._updateSelectionOnly();
   }
   private _prepareArtwork(svg: SVGElement) {
-    applyDeviceIcons(svg, this._payload, this._config?.device_icons);
     if (this._config?.deduplicate_links === true) deduplicateSvgLinks(svg);
     this._annotateSvg(svg);
     renderIspTile(svg, this._config?.isp_icon, this._config?.isp_name);
     alignShallowTileBases(svg);
+    applyDeviceTileHeights(svg, this._payload, this._config?.device_tile_heights);
+    applyDeviceIcons(svg, this._payload, this._config?.device_icons);
     this._readIspInfo(svg);
     this._deviceRoles = getDeviceRoles(this._payload, this._config, svg);
     if (this._selection.selectedNode && !this._deviceRoles[this._selection.selectedNode]) {

@@ -2,12 +2,19 @@
 
 from __future__ import annotations
 
+import json
 from typing import TYPE_CHECKING
 
 from aiohttp import web
 from homeassistant.components.http import HomeAssistantView
 
 from .const import DOMAIN
+from .device_connections import (
+    DeviceConnection,
+    DeviceConnectionsError,
+    apply_device_connections_to_payload,
+    parse_device_connections,
+)
 from .enrichment import get_or_build_enriched_payload
 from .renderer import render_themed_svg
 
@@ -58,13 +65,19 @@ class UniFiNetworkMapSvgView(HomeAssistantView):  # type: ignore[reportUntypedBa
             raise web.HTTPNotFound()
         svg_theme = request.query.get("svg_theme")
         icon_set = request.query.get("icon_set")
-        if (svg_theme or icon_set) and coordinator is not None:
-            themed_svg, background = await hass.async_add_executor_job(
-                render_themed_svg,
+        device_connections = _device_connections_from_request(request)
+        if (svg_theme or icon_set or device_connections) and coordinator is not None:
+            render_args = (
                 data,
                 coordinator.settings,
                 svg_theme,
                 icon_set,
+            )
+            if device_connections:
+                render_args += (device_connections,)
+            themed_svg, background = await hass.async_add_executor_job(
+                render_themed_svg,
+                *render_args,
             )
             headers = {"X-Theme-Background": background}
             return web.Response(
@@ -83,4 +96,22 @@ class UniFiNetworkMapPayloadView(HomeAssistantView):  # type: ignore[reportUntyp
         if data is None:
             raise web.HTTPNotFound()
         payload = get_or_build_enriched_payload(hass, entry_id, data.payload)
+        device_connections = _device_connections_from_request(request)
+        payload = apply_device_connections_to_payload(
+            payload, device_connections
+        )
         return web.json_response(payload)
+
+
+def _device_connections_from_request(
+    request: web.Request,
+) -> dict[str, DeviceConnection]:
+    serialized = getattr(request, "query", {}).get("device_connections")
+    if not serialized:
+        return {}
+    try:
+        return parse_device_connections(json.loads(serialized))
+    except (json.JSONDecodeError, DeviceConnectionsError) as err:
+        raise web.HTTPBadRequest(
+            text="Invalid device_connections query parameter"
+        ) from err

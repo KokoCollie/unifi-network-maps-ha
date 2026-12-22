@@ -8,7 +8,7 @@ import {
   type DeviceRoles,
   type MapRole,
 } from "../shared/device-roles";
-const FORCE_CUSTOM_ROLE_FILLS = new Set(["isp", "switch"]);
+const FORCE_CUSTOM_ROLE_FILLS = new Set(["isp", "gateway", "switch", "server", "virtual_machine"]);
 // Identify the painted platform face, not the invisible interaction hitbox or icon.
 const TILE_FACE_CACHE = new WeakMap<Element, SVGElement>();
 function getTileFace(node: Element): SVGElement | undefined {
@@ -138,9 +138,8 @@ function setRoleFill(
     if (original.inline) face.style.setProperty("fill", original.inline, original.priority);
     else face.style.removeProperty("fill");
   } else {
-    // Existing gateway/AP/client colours are sampled from the original SVG when available.
-    // Switch and ISP colours are intentionally overridden so their tiles and role-based links
-    // can be tuned independently of the backend renderer's default palette.
+    // Preserve native AP/client colours when possible. Explicit role colors keep
+    // the gateway, switch, server, VM, and ISP tiles coordinated with their links.
     const fill = roleFill(svg, role, original.computed, nativeFills);
     if (
       face.style.getPropertyValue("fill") !== fill ||
@@ -244,15 +243,369 @@ export function alignShallowTileBases(svg: SVGElement) {
     const depth = nodeSlabDepth(node);
     if (!depth) continue;
     const original = node.getAttribute("transform");
+    node.setAttribute("data-unm-base-original-transform", original ?? "");
+    node.setAttribute("data-unm-base-depth", String(depth));
     node.setAttribute("transform", `translate(0 ${-depth})${original ? " " + original : ""}`);
     node.setAttribute("data-unm-base-aligned", "true");
+  }
+}
+
+export function applyDeviceTileHeights(
+  svg: SVGElement,
+  payload: MapPayload | undefined,
+  overrides?: Record<string, number | string>,
+) {
+  if (!overrides) return;
+  const heightUnits = parseTileHeightUnits(overrides);
+  if (!heightUnits.size) return;
+  for (const node of svg.querySelectorAll("[data-node-id]")) {
+    applyDeviceTileHeight(node, payload, heightUnits);
+  }
+}
+
+function parseTileHeightUnits(overrides: Record<string, number | string>) {
+  return new Map(
+    Object.entries(overrides)
+      .map(([device, value]) => [deviceKey(device), parseTileHeightUnitsValue(value)] as const)
+      .filter((entry): entry is readonly [string, number] => entry[1] !== null),
+  );
+}
+
+function applyDeviceTileHeight(
+  node: Element,
+  payload: MapPayload | undefined,
+  heightUnits: Map<string, number>,
+) {
+  const id = node.getAttribute("data-node-id");
+  if (!id) return;
+  const units = findTileHeightOverride(
+    [
+      id,
+      payload?.node_names?.[id],
+      node.getAttribute("aria-label"),
+      node.querySelector(":scope > text")?.textContent,
+    ],
+    heightUnits,
+  );
+  if (units === undefined) return;
+  if (id === ISP_NODE_ID) {
+    setIspTileDepth(node, units);
+    return;
+  }
+  const labelTile = node.querySelector<SVGPolygonElement>(":scope > polygon.label-tile");
+  if (labelTile) setRaisedTileDepth(node, labelTile, units);
+  else setShallowTileDepth(node, units);
+}
+
+function findTileHeightOverride(
+  aliases: Array<string | null | undefined>,
+  overrides: Map<string, number>,
+) {
+  for (const alias of aliases) {
+    if (typeof alias !== "string" || !alias.trim()) continue;
+    const height = overrides.get(deviceKey(alias));
+    if (height !== undefined) return height;
+  }
+}
+
+function deviceKey(value: string) {
+  const key = value.trim().toLowerCase();
+  const compactMac = key.replace(/[:.-]/g, "");
+  return /^[0-9a-f]{12}$/.test(compactMac) ? compactMac : key;
+}
+
+function parseTileHeightUnitsValue(value: number | string): number | null {
+  const text = typeof value === "number" ? String(value) : value.trim();
+  const match = text.match(/^(\d+)\s*U?$/i);
+  if (!match) return null;
+  const units = Number(match[1]);
+  return units <= 10 ? units : null;
+}
+
+function setRaisedTileDepth(node: Element, top: SVGPolygonElement, units: number) {
+  const geometry = raisedTileGeometry(node, top);
+  if (!geometry || (!geometry.unitDepth && units > 0)) return;
+  const target = geometry.unitDepth * units;
+  const shift = geometry.depth - target;
+  // The label face can already be at target depth while a side wall is shorter.
+  // Rebase each wall on the fixed hitbox plane instead of applying one shared delta.
+  const targetTop = geometry.ground.map(([x, y]) => [x, y - target]);
+  writePoints(top, targetTop);
+  const adjustedSides = geometry.sides.map((side) => positionRaisedTileSide(side, targetTop));
+  centerTileNameLabels(
+    node,
+    geometry.sides.map(({ points: sidePoints }) => sidePoints),
+    adjustedSides,
+  );
+  shiftTileArtwork(node, shift);
+}
+
+function positionRaisedTileSide(side: RaisedTileSide, targetTop: number[][]) {
+  const adjusted = side.points.map((point, index) => {
+    const edgePoint = side.edge.side.indexOf(index);
+    return edgePoint < 0 ? point : targetTop[side.edge.top[edgePoint]];
+  });
+  writePoints(side.polygon, adjusted);
+  return adjusted;
+}
+
+function raisedTileGeometry(node: Element, top: SVGPolygonElement) {
+  const ground = node.querySelector<SVGPolygonElement>(":scope > polygon.node-hitbox");
+  if (!ground) return null;
+  const topPoints = points(top);
+  const groundPoints = points(ground);
+  const depth = groundPoints[0]?.[1] - topPoints[0]?.[1];
+  if (!valid(topPoints) || !valid(groundPoints) || !(depth > 0)) return null;
+  if (!raisedTileTopMatchesGround(topPoints, groundPoints, depth)) return null;
+  const sides = raisedTileSides(node, top, ground, topPoints);
+  if (!sides.length) return null;
+  return {
+    ground: groundPoints,
+    sides,
+    depth,
+    unitDepth: tileUnitDepth(groundPoints),
+  };
+}
+
+function raisedTileTopMatchesGround(top: number[][], ground: number[][], depth: number) {
+  return top.every((point, index) => same(point, [ground[index][0], ground[index][1] - depth]));
+}
+
+function raisedTileSides(
+  node: Element,
+  top: SVGPolygonElement,
+  ground: SVGPolygonElement,
+  topPoints: number[][],
+) {
+  // Trust the renderer's explicit side markers before applying shape heuristics.
+  const labelledSides = [
+    ...node.querySelectorAll<SVGPolygonElement>(":scope > polygon.label-tile-side"),
+  ];
+  const candidates = labelledSides.length
+    ? labelledSides
+    : [...node.querySelectorAll<SVGPolygonElement>(":scope > polygon")].filter(
+        (polygon) => polygon !== top && polygon !== ground,
+      );
+  return candidates.flatMap((polygon) => {
+    const sidePoints = points(polygon);
+    if (!valid(sidePoints) || (!labelledSides.length && isDiamond(sidePoints))) return [];
+    const edge = raisedTileTopEdge(sidePoints, topPoints);
+    return edge ? [{ polygon, points: sidePoints, edge }] : [];
+  });
+}
+
+type RaisedTileEdge = { side: [number, number]; top: [number, number] };
+type RaisedTileSide = {
+  polygon: SVGPolygonElement;
+  points: number[][];
+  edge: RaisedTileEdge;
+};
+
+function raisedTileTopEdge(side: number[][], top: number[][]): RaisedTileEdge | null {
+  if (!valid(side)) return null;
+  let best: RaisedTileEdge | null = null;
+  let bestDistance = Number.POSITIVE_INFINITY;
+  for (let edge = 0; edge < top.length; edge++) {
+    const next = (edge + 1) % top.length;
+    for (let first = 0; first < side.length; first++) {
+      const second = (first + 1) % side.length;
+      for (const [sideIndexes, topIndexes] of [
+        [
+          [first, second],
+          [edge, next],
+        ],
+        [
+          [second, first],
+          [edge, next],
+        ],
+      ] as Array<[[number, number], [number, number]]>) {
+        const distance =
+          pointDistanceSquared(side[sideIndexes[0]], top[topIndexes[0]]) +
+          pointDistanceSquared(side[sideIndexes[1]], top[topIndexes[1]]);
+        if (distance < bestDistance) {
+          best = {
+            side: sideIndexes,
+            top: topIndexes,
+          };
+          bestDistance = distance;
+        }
+      }
+    }
+  }
+  return best;
+}
+
+function pointDistanceSquared(first: number[], second: number[]) {
+  return (first[0] - second[0]) ** 2 + (first[1] - second[1]) ** 2;
+}
+
+type ShallowTileSide = { polygon: SVGPolygonElement; points: number[][] };
+
+function shallowTileSides(node: Element, ground: SVGPolygonElement): ShallowTileSide[] {
+  return [...node.querySelectorAll<SVGPolygonElement>(":scope > polygon")].flatMap((polygon) => {
+    if (polygon === ground) return [];
+    const sidePoints = points(polygon);
+    return sideDepth(sidePoints) ? [{ polygon, points: sidePoints }] : [];
+  });
+}
+
+function positionShallowTileSide(side: ShallowTileSide, shift: number) {
+  const adjusted = side.points.map(([x, y], point) => [x, y + (point > 1 ? shift : 0)]);
+  writePoints(side.polygon, adjusted);
+  return adjusted;
+}
+
+function setShallowTileDepth(node: Element, units: number) {
+  const polygons = [...node.querySelectorAll<SVGPolygonElement>(":scope > polygon")];
+  const ground = node.querySelector<SVGPolygonElement>(":scope > polygon.node-hitbox");
+  if (!ground || polygons.length < 4) return;
+  const topPoints = points(ground);
+  const current = slabDepth(topPoints, points(polygons[polygons.indexOf(ground) + 1]));
+  if (!current) return;
+  const sides = shallowTileSides(node, ground);
+  if (!sides.length || sides.some((side) => !near(sideDepth(side.points), current))) return;
+  const target = tileUnitDepth(topPoints) * units;
+  if (!target && units !== 0) return;
+  const original = node.getAttribute("data-unm-base-original-transform");
+  if (original === null) return;
+  const shift = target - current;
+  const adjustedSides = sides.map((side) => positionShallowTileSide(side, shift));
+  centerTileNameLabels(
+    node,
+    sides.map(({ points: sidePoints }) => sidePoints),
+    adjustedSides,
+  );
+  const suffix = original.trim();
+  node.setAttribute("transform", `translate(0 ${-target})${suffix ? ` ${suffix}` : ""}`);
+  node.setAttribute("data-unm-base-depth", String(target));
+}
+
+function setIspTileDepth(node: Element, units: number) {
+  const polygons = [...node.querySelectorAll<SVGPolygonElement>(":scope > polygon")];
+  if (polygons.length < 3) return;
+  const top = polygons[2];
+  const sides = polygons.slice(0, 2);
+  const topPoints = points(top);
+  const originalSidePoints = sides.map((side) => points(side));
+  const currentDepths = originalSidePoints.map((side) => sideDepth(side));
+  if (!valid(topPoints) || currentDepths.some((depth) => !depth)) return;
+  const current = currentDepths[0];
+  if (!currentDepths.every((depth) => near(depth, current))) return;
+  const target = tileUnitDepth(topPoints) * units;
+  if (!target && units !== 0) return;
+  const original = node.getAttribute("data-unm-base-original-transform");
+  if (original === null) return;
+  const change = target - current;
+  const adjustedSidePoints = sides.map((side, index) => {
+    const sidePoints = originalSidePoints[index].map(([x, y], point) => [
+      x,
+      y + (point > 1 ? change : 0),
+    ]);
+    writePoints(side, sidePoints);
+    return sidePoints;
+  });
+  centerTileNameLabels(node, originalSidePoints, adjustedSidePoints);
+  const suffix = original.trim();
+  node.setAttribute("transform", `translate(0 ${-target})${suffix ? ` ${suffix}` : ""}`);
+  node.setAttribute("data-unm-base-depth", String(target));
+}
+
+function sideDepth(side: number[][]) {
+  if (!valid(side)) return 0;
+  const depth = side[2][1] - side[1][1];
+  if (
+    !(depth > 0) ||
+    !near(side[3][1] - side[0][1], depth) ||
+    !near(side[0][0], side[3][0]) ||
+    !near(side[1][0], side[2][0])
+  )
+    return 0;
+  return depth;
+}
+
+function centerTileNameLabels(
+  node: Element,
+  originalSides: number[][][],
+  adjustedSides: number[][][],
+) {
+  const isIsp = node.getAttribute("data-node-id") === ISP_NODE_ID;
+  const labels = isIsp
+    ? [node.querySelector<SVGTextElement>(":scope > text")].filter(
+        (label): label is SVGTextElement => label !== null,
+      )
+    : [...node.querySelectorAll<SVGTextElement>(":scope > text.node-label")];
+  for (const label of labels) {
+    const currentY = svgTextTranslateY(label);
+    let bestSide: number | undefined;
+    let bestDistance = Number.POSITIVE_INFINITY;
+    originalSides.forEach((side, index) => {
+      if (!valid(side) || !valid(adjustedSides[index] ?? [])) return;
+      const distance = Math.abs(sideCenterY(side) - currentY);
+      if (distance < bestDistance) {
+        bestSide = index;
+        bestDistance = distance;
+      }
+    });
+    if (bestSide !== undefined) setSvgTextTranslateY(label, sideCenterY(adjustedSides[bestSide]));
+  }
+}
+
+function sideCenterY(side: number[][]) {
+  return side.reduce((sum, point) => sum + point[1], 0) / side.length;
+}
+
+function svgTextTranslateY(label: SVGTextElement) {
+  const transform = label.getAttribute("transform") ?? "";
+  const translate = transform.match(/translate\(\s*[-+\d.e]+(?:[\s,]+([-+\d.e]+))?\s*\)/i);
+  if (translate) return Number(translate[1] ?? 0);
+  return Number(label.getAttribute("y") ?? 0);
+}
+
+function setSvgTextTranslateY(label: SVGTextElement, y: number) {
+  const transform = label.getAttribute("transform") ?? "";
+  const translate = /translate\(\s*([-+\d.e]+)(?:[\s,]+([-+\d.e]+))?\s*\)/i;
+  if (translate.test(transform)) {
+    label.setAttribute(
+      "transform",
+      transform.replace(translate, (_match, x: string) => `translate(${x} ${y})`),
+    );
+    return;
+  }
+  const delta = y - svgTextTranslateY(label);
+  label.setAttribute("transform", `translate(0 ${delta})${transform ? ` ${transform}` : ""}`);
+}
+
+function tileUnitDepth(top: number[][]) {
+  if (!valid(top) || !isDiamond(top)) return 0;
+  return (top[2][1] - top[0][1]) * 0.15;
+}
+
+function writePoints(polygon: SVGPolygonElement, polygonPoints: number[][]) {
+  polygon.setAttribute("points", polygonPoints.map((point) => point.join(",")).join(" "));
+}
+
+function shiftTileArtwork(node: Element, shift: number) {
+  if (Math.abs(shift) < 0.001) return;
+  for (const image of node.querySelectorAll(":scope > image")) {
+    const original =
+      image.getAttribute("data-unm-base-transform") ?? image.getAttribute("transform") ?? "";
+    const totalShift = Number(image.getAttribute("data-unm-tile-height-shift") ?? 0) + shift;
+    image.setAttribute("data-unm-base-transform", original);
+    if (Math.abs(totalShift) < 0.001) {
+      image.removeAttribute("data-unm-tile-height-shift");
+      if (original) image.setAttribute("transform", original);
+      else image.removeAttribute("transform");
+      continue;
+    }
+    image.setAttribute("data-unm-tile-height-shift", String(totalShift));
+    image.setAttribute("transform", `translate(0 ${totalShift})${original ? ` ${original}` : ""}`);
   }
 }
 
 // Use actual painted tile colours, including role overrides and SVG themes.
 // Sample a gradient to a solid stroke so vertical/horizontal links also render.
 const LINK_STYLES = new WeakMap<SVGPathElement, Record<string, [string, string]>>();
-const INFRASTRUCTURE_ROLES = new Set(["isp", "gateway", "switch", "ap"]);
+const INFRASTRUCTURE_ROLES = new Set(["isp", "gateway", "switch", "ap", "server"]);
 function linkColorForNode(svg: SVGElement, node: Element | undefined, role: MapRole) {
   const face = node && getTileFace(node);
   if (!face) return ROLE_COLORS[role];

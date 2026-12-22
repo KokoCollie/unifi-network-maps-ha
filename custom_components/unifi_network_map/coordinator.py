@@ -13,6 +13,7 @@ from .api import UniFiNetworkMapClient
 from .const import (
     CONF_API_KEY,
     CONF_CLIENT_SCOPE,
+    CONF_DEVICE_CONNECTIONS,
     CONF_ICON_SET,
     CONF_INCLUDE_CLIENTS,
     CONF_INCLUDE_PORTS,
@@ -37,6 +38,7 @@ from .const import (
     CONF_WAN_LABEL,
     CONF_WAN_SPEED,
     DEFAULT_CLIENT_SCOPE,
+    DEFAULT_DEVICE_CONNECTIONS,
     DEFAULT_ICON_SET,
     DEFAULT_INCLUDE_CLIENTS,
     DEFAULT_INCLUDE_PORTS,
@@ -283,6 +285,9 @@ def _build_settings(entry: ConfigEntry) -> RenderSettings:
             CONF_ISO_ROUTE_AROUND_NODES, DEFAULT_ISO_ROUTE_AROUND_NODES
         ),
         iso_show_grid=options.get(CONF_ISO_SHOW_GRID, DEFAULT_ISO_SHOW_GRID),
+        device_connections=options.get(
+            CONF_DEVICE_CONNECTIONS, DEFAULT_DEVICE_CONNECTIONS
+        ),
     )
 
 

@@ -30,8 +30,14 @@ export type CardConfig = {
   animate_view_controls?: boolean;
   color_links_by_role?: boolean;
   deduplicate_links?: boolean;
+  device_connections?: Record<
+    string,
+    string | { parent: string; port?: string }
+  >;
   device_icons?: Record<string, string>;
   device_roles?: Record<string, string>;
+  /** Per-device isometric side depth, in existing tile-height blocks (U). */
+  device_tile_heights?: Record<string, number | string>;
   isp_icon?: string;
   isp_name?: string;
   isp_stats?: Record<string, string>;

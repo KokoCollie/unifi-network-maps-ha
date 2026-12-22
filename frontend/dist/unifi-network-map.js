@@ -32,8 +32,10 @@ var ISP_NODE_ID = "__unm_isp__";
 var MAP_ROLES = [
   "isp",
   "gateway",
-  "ap",
   "switch",
+  "server",
+  "ap",
+  "virtual_machine",
   "wired_client",
   "wireless_client"
 ];
@@ -42,6 +44,8 @@ var ROLE_LABELS = {
   gateway: "Gateway",
   ap: "Access Point",
   switch: "Switch",
+  server: "Server",
+  virtual_machine: "Virtual Machine",
   wired_client: "Wired Clients",
   wireless_client: "Wireless Clients"
 };
@@ -49,14 +53,18 @@ var ROLE_PLURALS = {
   ...ROLE_LABELS,
   isp: "ISPs",
   gateway: "Gateways",
+  switch: "Switches",
+  server: "Servers",
   ap: "Access Points",
-  switch: "Switches"
+  virtual_machine: "Virtual Machines"
 };
 var ROLE_COLORS = {
   isp: "#a74861",
-  gateway: "#f4a63c",
+  gateway: "#dec34d",
   ap: "#69a975",
   switch: "#5fb3ee",
+  server: "#56b7ad",
+  virtual_machine: "#df8b4e",
   wired_client: "#df736f",
   wireless_client: "#ad77c3"
 };
@@ -68,6 +76,11 @@ function parseRole(value) {
     access_points: "ap",
     gateways: "gateway",
     switches: "switch",
+    server: "server",
+    servers: "server",
+    vm: "virtual_machine",
+    vms: "virtual_machine",
+    virtual_machines: "virtual_machine",
     isps: "isp",
     wired: "wired_client",
     wireless: "wireless_client",
@@ -214,7 +227,8 @@ function alignAccessPointIcon(node, icon) {
   const iconHeight = icon.height.baseVal.value;
   if (!(tileHeight > 0 && iconHeight > 0)) return;
   const centerY = north + tileHeight * (stackedTop ? 0.43 : 0.41);
-  icon.setAttribute("y", String(centerY - iconHeight / 2));
+  const tileHeightShift = Number(icon.getAttribute("data-unm-tile-height-shift") ?? 0);
+  icon.setAttribute("y", String(centerY - iconHeight / 2 - tileHeightShift));
 }
 function resolveMapIcon(icon) {
   if (typeof icon !== "string") return null;
@@ -330,7 +344,7 @@ function renderIspTile(svg3, configuredIcon, configuredName) {
   face(`0,${-y} ${x},0 0,${y} ${-x},0`, edge);
   appendIspIcon(art, height, configuredIcon);
   const label = element("text", {
-    transform: `translate(${-x / 2} ${y / 2 + depth * 0.76}) rotate(${Math.atan2(y, x) * 180 / Math.PI}) skewX(30)`,
+    transform: `translate(${-x / 2} ${y / 2 + depth * 0.5}) rotate(${Math.atan2(y, x) * 180 / Math.PI}) skewX(30)`,
     "text-anchor": "middle",
     "font-size": Math.min(depth * 0.85, 12),
     fill: labels[0]?.getAttribute("fill") || "white"
@@ -372,7 +386,14 @@ function applyNodeIcon(node, payload, sources) {
   const original = icon.getAttribute("href");
   const originalY = icon.getAttribute("y");
   const type = node.getAttribute("data-node-type") ?? getNodeType(payload, id);
-  if (type === "ap" && source !== isoPackImages.tower) alignAccessPointIcon(node, icon);
+  const shouldAlignAccessPoint = type === "ap" && source !== isoPackImages.tower;
+  if (shouldAlignAccessPoint) {
+    icon.addEventListener(
+      "load",
+      () => requestAnimationFrame(() => alignAccessPointIcon(node, icon)),
+      { once: true }
+    );
+  }
   icon.addEventListener(
     "error",
     () => {
@@ -384,6 +405,10 @@ function applyNodeIcon(node, payload, sources) {
     { once: true }
   );
   icon.setAttribute("href", source);
+  if (shouldAlignAccessPoint) {
+    alignAccessPointIcon(node, icon);
+    requestAnimationFrame(() => alignAccessPointIcon(node, icon));
+  }
 }
 
 // node_modules/dompurify/dist/purify.es.mjs
@@ -2970,7 +2995,7 @@ function addPathToGateway(node, parents, visible) {
 }
 
 // src/card/ui/map-presentation.ts
-var FORCE_CUSTOM_ROLE_FILLS = /* @__PURE__ */ new Set(["isp", "switch"]);
+var FORCE_CUSTOM_ROLE_FILLS = /* @__PURE__ */ new Set(["isp", "gateway", "switch", "server", "virtual_machine"]);
 var TILE_FACE_CACHE = /* @__PURE__ */ new WeakMap();
 function getTileFace(node) {
   if (TILE_FACE_CACHE.has(node)) return TILE_FACE_CACHE.get(node);
@@ -3136,12 +3161,295 @@ function alignShallowTileBases(svg3) {
     const depth = nodeSlabDepth(node);
     if (!depth) continue;
     const original = node.getAttribute("transform");
+    node.setAttribute("data-unm-base-original-transform", original ?? "");
+    node.setAttribute("data-unm-base-depth", String(depth));
     node.setAttribute("transform", `translate(0 ${-depth})${original ? " " + original : ""}`);
     node.setAttribute("data-unm-base-aligned", "true");
   }
 }
+function applyDeviceTileHeights(svg3, payload, overrides) {
+  if (!overrides) return;
+  const heightUnits = parseTileHeightUnits(overrides);
+  if (!heightUnits.size) return;
+  for (const node of svg3.querySelectorAll("[data-node-id]")) {
+    applyDeviceTileHeight(node, payload, heightUnits);
+  }
+}
+function parseTileHeightUnits(overrides) {
+  return new Map(
+    Object.entries(overrides).map(([device, value]) => [deviceKey(device), parseTileHeightUnitsValue(value)]).filter((entry) => entry[1] !== null)
+  );
+}
+function applyDeviceTileHeight(node, payload, heightUnits) {
+  const id = node.getAttribute("data-node-id");
+  if (!id) return;
+  const units = findTileHeightOverride(
+    [
+      id,
+      payload?.node_names?.[id],
+      node.getAttribute("aria-label"),
+      node.querySelector(":scope > text")?.textContent
+    ],
+    heightUnits
+  );
+  if (units === void 0) return;
+  if (id === ISP_NODE_ID) {
+    setIspTileDepth(node, units);
+    return;
+  }
+  const labelTile = node.querySelector(":scope > polygon.label-tile");
+  if (labelTile) setRaisedTileDepth(node, labelTile, units);
+  else setShallowTileDepth(node, units);
+}
+function findTileHeightOverride(aliases, overrides) {
+  for (const alias of aliases) {
+    if (typeof alias !== "string" || !alias.trim()) continue;
+    const height = overrides.get(deviceKey(alias));
+    if (height !== void 0) return height;
+  }
+}
+function deviceKey(value) {
+  const key = value.trim().toLowerCase();
+  const compactMac = key.replace(/[:.-]/g, "");
+  return /^[0-9a-f]{12}$/.test(compactMac) ? compactMac : key;
+}
+function parseTileHeightUnitsValue(value) {
+  const text2 = typeof value === "number" ? String(value) : value.trim();
+  const match = text2.match(/^(\d+)\s*U?$/i);
+  if (!match) return null;
+  const units = Number(match[1]);
+  return units <= 10 ? units : null;
+}
+function setRaisedTileDepth(node, top, units) {
+  const geometry = raisedTileGeometry(node, top);
+  if (!geometry || !geometry.unitDepth && units > 0) return;
+  const target = geometry.unitDepth * units;
+  const shift = geometry.depth - target;
+  const targetTop = geometry.ground.map(([x, y]) => [x, y - target]);
+  writePoints(top, targetTop);
+  const adjustedSides = geometry.sides.map((side) => positionRaisedTileSide(side, targetTop));
+  centerTileNameLabels(
+    node,
+    geometry.sides.map(({ points: sidePoints }) => sidePoints),
+    adjustedSides
+  );
+  shiftTileArtwork(node, shift);
+}
+function positionRaisedTileSide(side, targetTop) {
+  const adjusted = side.points.map((point, index) => {
+    const edgePoint = side.edge.side.indexOf(index);
+    return edgePoint < 0 ? point : targetTop[side.edge.top[edgePoint]];
+  });
+  writePoints(side.polygon, adjusted);
+  return adjusted;
+}
+function raisedTileGeometry(node, top) {
+  const ground = node.querySelector(":scope > polygon.node-hitbox");
+  if (!ground) return null;
+  const topPoints = points(top);
+  const groundPoints = points(ground);
+  const depth = groundPoints[0]?.[1] - topPoints[0]?.[1];
+  if (!valid(topPoints) || !valid(groundPoints) || !(depth > 0)) return null;
+  if (!raisedTileTopMatchesGround(topPoints, groundPoints, depth)) return null;
+  const sides = raisedTileSides(node, top, ground, topPoints);
+  if (!sides.length) return null;
+  return {
+    ground: groundPoints,
+    sides,
+    depth,
+    unitDepth: tileUnitDepth(groundPoints)
+  };
+}
+function raisedTileTopMatchesGround(top, ground, depth) {
+  return top.every((point, index) => same(point, [ground[index][0], ground[index][1] - depth]));
+}
+function raisedTileSides(node, top, ground, topPoints) {
+  const labelledSides = [
+    ...node.querySelectorAll(":scope > polygon.label-tile-side")
+  ];
+  const candidates = labelledSides.length ? labelledSides : [...node.querySelectorAll(":scope > polygon")].filter(
+    (polygon) => polygon !== top && polygon !== ground
+  );
+  return candidates.flatMap((polygon) => {
+    const sidePoints = points(polygon);
+    if (!valid(sidePoints) || !labelledSides.length && isDiamond(sidePoints)) return [];
+    const edge = raisedTileTopEdge(sidePoints, topPoints);
+    return edge ? [{ polygon, points: sidePoints, edge }] : [];
+  });
+}
+function raisedTileTopEdge(side, top) {
+  if (!valid(side)) return null;
+  let best = null;
+  let bestDistance = Number.POSITIVE_INFINITY;
+  for (let edge = 0; edge < top.length; edge++) {
+    const next = (edge + 1) % top.length;
+    for (let first = 0; first < side.length; first++) {
+      const second = (first + 1) % side.length;
+      for (const [sideIndexes, topIndexes] of [
+        [
+          [first, second],
+          [edge, next]
+        ],
+        [
+          [second, first],
+          [edge, next]
+        ]
+      ]) {
+        const distance = pointDistanceSquared(side[sideIndexes[0]], top[topIndexes[0]]) + pointDistanceSquared(side[sideIndexes[1]], top[topIndexes[1]]);
+        if (distance < bestDistance) {
+          best = {
+            side: sideIndexes,
+            top: topIndexes
+          };
+          bestDistance = distance;
+        }
+      }
+    }
+  }
+  return best;
+}
+function pointDistanceSquared(first, second) {
+  return (first[0] - second[0]) ** 2 + (first[1] - second[1]) ** 2;
+}
+function shallowTileSides(node, ground) {
+  return [...node.querySelectorAll(":scope > polygon")].flatMap((polygon) => {
+    if (polygon === ground) return [];
+    const sidePoints = points(polygon);
+    return sideDepth(sidePoints) ? [{ polygon, points: sidePoints }] : [];
+  });
+}
+function positionShallowTileSide(side, shift) {
+  const adjusted = side.points.map(([x, y], point) => [x, y + (point > 1 ? shift : 0)]);
+  writePoints(side.polygon, adjusted);
+  return adjusted;
+}
+function setShallowTileDepth(node, units) {
+  const polygons = [...node.querySelectorAll(":scope > polygon")];
+  const ground = node.querySelector(":scope > polygon.node-hitbox");
+  if (!ground || polygons.length < 4) return;
+  const topPoints = points(ground);
+  const current = slabDepth(topPoints, points(polygons[polygons.indexOf(ground) + 1]));
+  if (!current) return;
+  const sides = shallowTileSides(node, ground);
+  if (!sides.length || sides.some((side) => !near(sideDepth(side.points), current))) return;
+  const target = tileUnitDepth(topPoints) * units;
+  if (!target && units !== 0) return;
+  const original = node.getAttribute("data-unm-base-original-transform");
+  if (original === null) return;
+  const shift = target - current;
+  const adjustedSides = sides.map((side) => positionShallowTileSide(side, shift));
+  centerTileNameLabels(
+    node,
+    sides.map(({ points: sidePoints }) => sidePoints),
+    adjustedSides
+  );
+  const suffix = original.trim();
+  node.setAttribute("transform", `translate(0 ${-target})${suffix ? ` ${suffix}` : ""}`);
+  node.setAttribute("data-unm-base-depth", String(target));
+}
+function setIspTileDepth(node, units) {
+  const polygons = [...node.querySelectorAll(":scope > polygon")];
+  if (polygons.length < 3) return;
+  const top = polygons[2];
+  const sides = polygons.slice(0, 2);
+  const topPoints = points(top);
+  const originalSidePoints = sides.map((side) => points(side));
+  const currentDepths = originalSidePoints.map((side) => sideDepth(side));
+  if (!valid(topPoints) || currentDepths.some((depth) => !depth)) return;
+  const current = currentDepths[0];
+  if (!currentDepths.every((depth) => near(depth, current))) return;
+  const target = tileUnitDepth(topPoints) * units;
+  if (!target && units !== 0) return;
+  const original = node.getAttribute("data-unm-base-original-transform");
+  if (original === null) return;
+  const change = target - current;
+  const adjustedSidePoints = sides.map((side, index) => {
+    const sidePoints = originalSidePoints[index].map(([x, y], point) => [
+      x,
+      y + (point > 1 ? change : 0)
+    ]);
+    writePoints(side, sidePoints);
+    return sidePoints;
+  });
+  centerTileNameLabels(node, originalSidePoints, adjustedSidePoints);
+  const suffix = original.trim();
+  node.setAttribute("transform", `translate(0 ${-target})${suffix ? ` ${suffix}` : ""}`);
+  node.setAttribute("data-unm-base-depth", String(target));
+}
+function sideDepth(side) {
+  if (!valid(side)) return 0;
+  const depth = side[2][1] - side[1][1];
+  if (!(depth > 0) || !near(side[3][1] - side[0][1], depth) || !near(side[0][0], side[3][0]) || !near(side[1][0], side[2][0]))
+    return 0;
+  return depth;
+}
+function centerTileNameLabels(node, originalSides, adjustedSides) {
+  const isIsp = node.getAttribute("data-node-id") === ISP_NODE_ID;
+  const labels = isIsp ? [node.querySelector(":scope > text")].filter(
+    (label) => label !== null
+  ) : [...node.querySelectorAll(":scope > text.node-label")];
+  for (const label of labels) {
+    const currentY = svgTextTranslateY(label);
+    let bestSide;
+    let bestDistance = Number.POSITIVE_INFINITY;
+    originalSides.forEach((side, index) => {
+      if (!valid(side) || !valid(adjustedSides[index] ?? [])) return;
+      const distance = Math.abs(sideCenterY(side) - currentY);
+      if (distance < bestDistance) {
+        bestSide = index;
+        bestDistance = distance;
+      }
+    });
+    if (bestSide !== void 0) setSvgTextTranslateY(label, sideCenterY(adjustedSides[bestSide]));
+  }
+}
+function sideCenterY(side) {
+  return side.reduce((sum, point) => sum + point[1], 0) / side.length;
+}
+function svgTextTranslateY(label) {
+  const transform = label.getAttribute("transform") ?? "";
+  const translate = transform.match(/translate\(\s*[-+\d.e]+(?:[\s,]+([-+\d.e]+))?\s*\)/i);
+  if (translate) return Number(translate[1] ?? 0);
+  return Number(label.getAttribute("y") ?? 0);
+}
+function setSvgTextTranslateY(label, y) {
+  const transform = label.getAttribute("transform") ?? "";
+  const translate = /translate\(\s*([-+\d.e]+)(?:[\s,]+([-+\d.e]+))?\s*\)/i;
+  if (translate.test(transform)) {
+    label.setAttribute(
+      "transform",
+      transform.replace(translate, (_match, x) => `translate(${x} ${y})`)
+    );
+    return;
+  }
+  const delta = y - svgTextTranslateY(label);
+  label.setAttribute("transform", `translate(0 ${delta})${transform ? ` ${transform}` : ""}`);
+}
+function tileUnitDepth(top) {
+  if (!valid(top) || !isDiamond(top)) return 0;
+  return (top[2][1] - top[0][1]) * 0.15;
+}
+function writePoints(polygon, polygonPoints) {
+  polygon.setAttribute("points", polygonPoints.map((point) => point.join(",")).join(" "));
+}
+function shiftTileArtwork(node, shift) {
+  if (Math.abs(shift) < 1e-3) return;
+  for (const image of node.querySelectorAll(":scope > image")) {
+    const original = image.getAttribute("data-unm-base-transform") ?? image.getAttribute("transform") ?? "";
+    const totalShift = Number(image.getAttribute("data-unm-tile-height-shift") ?? 0) + shift;
+    image.setAttribute("data-unm-base-transform", original);
+    if (Math.abs(totalShift) < 1e-3) {
+      image.removeAttribute("data-unm-tile-height-shift");
+      if (original) image.setAttribute("transform", original);
+      else image.removeAttribute("transform");
+      continue;
+    }
+    image.setAttribute("data-unm-tile-height-shift", String(totalShift));
+    image.setAttribute("transform", `translate(0 ${totalShift})${original ? ` ${original}` : ""}`);
+  }
+}
 var LINK_STYLES = /* @__PURE__ */ new WeakMap();
-var INFRASTRUCTURE_ROLES = /* @__PURE__ */ new Set(["isp", "gateway", "switch", "ap"]);
+var INFRASTRUCTURE_ROLES = /* @__PURE__ */ new Set(["isp", "gateway", "switch", "ap", "server"]);
 function linkColorForNode(svg3, node, role) {
   const face = node && getTileFace(node);
   if (!face) return ROLE_COLORS[role];
@@ -3768,6 +4076,8 @@ var EMOJI_ICONS = {
   "node-client": "\u{1F4BB}",
   "node-wired-client": "\u{1F5A5}",
   "node-wireless-client": "\u{1F4F1}",
+  "node-server": "\u{1F5A5}\uFE0F",
+  "node-virtual-machine": "\u{1F9E9}",
   "node-other": "\u{1F4E6}",
   "node-camera": "\u{1F4F7}",
   "node-tv": "\u{1F4FA}",
@@ -3832,6 +4142,14 @@ var HERO_SVGS = {
     ["M2 8a16 16 0 0 1 20 0", "M5 12a11 11 0 0 1 14 0", "M9 16a5 5 0 0 1 6 0"],
     [{ cx: 12, cy: 20, r: 0.8 }]
   ),
+  "node-server": svg2([
+    "M5 3h14v18H5z",
+    "M8 7h1m3 0h1m3 0h1",
+    "M8 11h1m3 0h1m3 0h1",
+    "M8 15h1m3 0h1m3 0h1",
+    "M10 21v-2h4v2"
+  ]),
+  "node-virtual-machine": svg2(["M3 4h18v16H3z", "M9 9l-3 3 3 3", "M15 9l3 3-3 3"]),
   "node-other": svg2(["M12 3 4 7 12 11 20 7 12 3z", "M4 7v10l8 4 8-4V7", "M12 11v10"]),
   "node-camera": svg2(
     ["M3 9a2 2 0 012-2h1l1-2h10l1 2h1a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z"],
@@ -3940,6 +4258,8 @@ var NODE_TYPE_ICONS = {
   isp: "node-isp",
   wired_client: "node-wired-client",
   wireless_client: "node-wireless-client",
+  server: "node-server",
+  virtual_machine: "node-virtual-machine",
   gateway: "node-gateway",
   switch: "node-switch",
   ap: "node-ap",
@@ -3954,8 +4274,16 @@ var NODE_TYPE_ICONS = {
   iot: "node-iot",
   client_cluster: "node-client_cluster"
 };
+var MDI_NODE_ICON_PATHS = {
+  "node-ap": "M12 10a2 2 0 0 1 2 2a2 2 0 0 1-.47 1.29L16.7 22h-2.13L12 14.93L9.43 22H7.3l3.17-8.71A2 2 0 0 1 10 12a2 2 0 0 1 2-2m0-2a4 4 0 0 0-4 4c0 .5.1 1 .28 1.46l-.88 2.4A6.03 6.03 0 0 1 6 12a6 6 0 0 1 6-6a6 6 0 0 1 6 6c0 1.47-.53 2.81-1.4 3.86l-.88-2.4C15.9 13 16 12.5 16 12a4 4 0 0 0-4-4m0-4a8 8 0 0 0-8 8c0 2.36 1 4.5 2.64 5.94l-.72 2A10 10 0 0 1 2 12A10 10 0 0 1 12 2a10 10 0 0 1 10 10c0 3.23-1.54 6.11-3.92 7.94l-.72-2C19 16.5 20 14.36 20 12a8 8 0 0 0-8-8",
+  "node-server": "M2 4.6v4.8c0 .9.5 1.6 1.2 1.6h17.7c.6 0 1.2-.7 1.2-1.6V4.6C22 3.7 21.5 3 20.8 3H3.2C2.5 3 2 3.7 2 4.6M10 8V6H9v2zM5 8h2V6H5zm15 1H4V5h16zM2 14.6v4.8c0 .9.5 1.6 1.2 1.6h17.7c.6 0 1.2-.7 1.2-1.6v-4.8c0-.9-.5-1.6-1.2-1.6H3.2c-.7 0-1.2.7-1.2 1.6m8 3.4v-2H9v2zm-5 0h2v-2H5zm15 1H4v-4h16z",
+  "node-wired-client": "M6 2c-1.11 0-2 .89-2 2v8c0 1.11.89 2 2 2h12c1.11 0 2-.89 2-2V4c0-1.11-.89-2-2-2zm0 2h12v8H6zM4 15c-1.11 0-2 .89-2 2v3c0 1.11.89 2 2 2h16c1.11 0 2-.89 2-2v-3c0-1.11-.89-2-2-2zm4 2h12v3H8zm1 .75v1.5h4v-1.5zm6 0v1.5h4v-1.5z",
+  "node-virtual-machine": "M21 2H3a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h18a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2m0 18H3V6h18zM9.5 8.5L11 10l-3 3l3 3l-1.5 1.5L5 13zm5 9L13 16l3-3l-3-3l1.5-1.5L19 13z"
+};
 function nodeTypeIcon(nodeType, theme) {
-  return iconMarkup(NODE_TYPE_ICONS[nodeType] ?? "node-other", theme);
+  const icon = NODE_TYPE_ICONS[nodeType] ?? "node-other";
+  const mdiPath = MDI_NODE_ICON_PATHS[icon];
+  return mdiPath ? mdiSvg(mdiPath) : iconMarkup(icon, theme);
 }
 function domainIcon(domain, theme) {
   const nameMap = {
@@ -3974,6 +4302,9 @@ function svg2(paths, circles = []) {
   const pathMarkup = paths.map((d) => `<path d="${d}"></path>`).join("");
   const circleMarkup = circles.map((circle) => `<circle cx="${circle.cx}" cy="${circle.cy}" r="${circle.r}"></circle>`).join("");
   return `<svg viewBox="0 0 24 24" width="16" height="16" style="width:16px;height:16px;display:inline-block;vertical-align:middle;" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${pathMarkup}${circleMarkup}</svg>`;
+}
+function mdiSvg(path) {
+  return `<svg viewBox="0 0 24 24" width="16" height="16" style="width:16px;height:16px;display:inline-block;vertical-align:middle;" aria-hidden="true" focusable="false" fill="currentColor"><path d="${path}"></path></svg>`;
 }
 
 // src/card/shared/entity-state.ts
@@ -5448,14 +5779,18 @@ async function loadPayload(fetchWithAuth2, url, signal) {
 }
 
 // src/card/data/websocket.ts
-async function subscribeMapUpdates(hass, entryId, onUpdate) {
+async function subscribeMapUpdates(hass, entryId, onUpdate, deviceConnections) {
   if (!hass.connection?.subscribeMessage) {
     return { subscribed: false, reason: "WebSocket not available" };
   }
   try {
     const unsubscribe = await hass.connection.subscribeMessage(
       (msg) => onUpdate(msg.payload),
-      { type: "unifi_network_map/subscribe", entry_id: entryId },
+      {
+        type: "unifi_network_map/subscribe",
+        entry_id: entryId,
+        ...deviceConnections ? { device_connections: deviceConnections } : {}
+      },
       { resubscribe: true }
     );
     return { subscribed: true, unsubscribe };
@@ -5471,15 +5806,25 @@ function normalizeConfig(config) {
     const theme = config.theme ?? "unifi";
     const svgTheme = config.svg_theme ?? "unifi";
     const iconSet = config.icon_set ?? "modern";
-    const queryParams = `?theme=${theme}&svg_theme=${svgTheme}&icon_set=${iconSet}`;
+    const queryParams = new URLSearchParams({
+      theme,
+      svg_theme: svgTheme,
+      icon_set: iconSet
+    });
+    const deviceConnections = config.device_connections;
+    const serializedConnections = deviceConnections && Object.keys(deviceConnections).length > 0 ? JSON.stringify(deviceConnections) : void 0;
+    if (serializedConnections) {
+      queryParams.set("device_connections", serializedConnections);
+    }
+    const dataQuery = serializedConnections ? `?device_connections=${encodeURIComponent(serializedConnections)}` : "";
     return {
       ...config,
       entry_id: config.entry_id,
       theme,
       svg_theme: svgTheme,
       icon_set: iconSet,
-      svg_url: `/api/${DOMAIN}/${config.entry_id}/svg${queryParams}`,
-      data_url: `/api/${DOMAIN}/${config.entry_id}/payload`,
+      svg_url: `/api/${DOMAIN}/${config.entry_id}/svg?${queryParams.toString()}`,
+      data_url: `/api/${DOMAIN}/${config.entry_id}/payload${dataQuery}`,
       card_height: config.card_height
     };
   }
@@ -8397,12 +8742,12 @@ var UnifiNetworkMapCard = class extends HTMLElement {
   }
   setConfig(config) {
     const prevEntryId = this._config?.entry_id;
+    const prevDeviceConnections = JSON.stringify(this._config?.device_connections ?? {});
     this._config = normalizeConfig(config);
     const nextEntryId = this._config?.entry_id;
     const entryChanged = prevEntryId !== nextEntryId;
+    const connectionsChanged = prevDeviceConnections !== JSON.stringify(this._config.device_connections ?? {});
     if (entryChanged) {
-      this._stopWebSocketSubscription();
-      this._stopStatusPolling();
       this._payload = void 0;
       this._deviceRoles = {};
       this._ispInfo = null;
@@ -8414,9 +8759,11 @@ var UnifiNetworkMapCard = class extends HTMLElement {
       this._selection = createSelectionState();
       this._filterState = createFilterState();
       this._activeTab = "overview";
-      if (this.isConnected) {
-        void this._startWebSocketSubscription();
-      }
+    }
+    if (entryChanged || connectionsChanged) {
+      this._stopWebSocketSubscription();
+      this._stopStatusPolling();
+      if (this.isConnected) void this._startWebSocketSubscription();
     }
     this._render();
   }
@@ -8472,14 +8819,19 @@ var UnifiNetworkMapCard = class extends HTMLElement {
     }
     const entryId = this._config.entry_id;
     const subscriptionVersion = ++this._wsSubscriptionVersion;
-    const result = await subscribeMapUpdates(this._hass, entryId, (payload) => {
-      if (subscriptionVersion !== this._wsSubscriptionVersion || entryId !== this._config?.entry_id)
-        return;
-      if (this._forceRefreshing) return;
-      this._payload = payload;
-      this._lastDataUrl = this._config?.data_url;
-      this._applyPayloadUpdate();
-    });
+    const result = await subscribeMapUpdates(
+      this._hass,
+      entryId,
+      (payload) => {
+        if (subscriptionVersion !== this._wsSubscriptionVersion || entryId !== this._config?.entry_id)
+          return;
+        if (this._forceRefreshing) return;
+        this._payload = payload;
+        this._lastDataUrl = this._config?.data_url;
+        this._applyPayloadUpdate();
+      },
+      this._config.device_connections
+    );
     if (subscriptionVersion !== this._wsSubscriptionVersion || entryId !== this._config?.entry_id) {
       if (result.subscribed) {
         result.unsubscribe();
@@ -9108,11 +9460,12 @@ var UnifiNetworkMapCard = class extends HTMLElement {
     if (panel) this._updateSelectionOnly();
   }
   _prepareArtwork(svg3) {
-    applyDeviceIcons(svg3, this._payload, this._config?.device_icons);
     if (this._config?.deduplicate_links === true) deduplicateSvgLinks(svg3);
     this._annotateSvg(svg3);
     renderIspTile(svg3, this._config?.isp_icon, this._config?.isp_name);
     alignShallowTileBases(svg3);
+    applyDeviceTileHeights(svg3, this._payload, this._config?.device_tile_heights);
+    applyDeviceIcons(svg3, this._payload, this._config?.device_icons);
     this._readIspInfo(svg3);
     this._deviceRoles = getDeviceRoles(this._payload, this._config, svg3);
     if (this._selection.selectedNode && !this._deviceRoles[this._selection.selectedNode]) {

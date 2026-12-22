@@ -122,7 +122,8 @@
           "wan2_label": "WAN2-operaattorin nimi",
           "wan2_speed": "WAN2-operaattorin nopeus",
           "wan2_disabled": "WAN2-tila",
-          "show_vpn": "Show VPN tunnels"
+          "show_vpn": "Show VPN tunnels",
+          "device_connections": "Manuaaliset laiteyhteydet"
         },
         "data_description": {
           "scan_interval": "Kuinka usein tiedot päivitetään UniFi-ohjaimelta.",
@@ -148,12 +149,14 @@
           "wan2_label": "Mukautettu nimi WAN2:lle. Jätä tyhjäksi automaattista tunnistusta varten.",
           "wan2_speed": "Mukautettu nopeus WAN2:lle. Jätä tyhjäksi automaattista tunnistusta varten.",
           "wan2_disabled": "Tunnistetaan automaattisesti ohjaimelta. Aseta Pois käytöstä piilottaaksesi WAN2.",
-          "show_vpn": "Display VPN tunnels (site-to-site) below the gateway with status indicators."
+          "show_vpn": "Display VPN tunnels (site-to-site) below the gateway with status indicators.",
+          "device_connections": "YAML-määritys manuaalisille laiteyhteyksille. Käytä laitenimiä tai MAC-osoitteita ja yhdistä laitteen portit niihin liitettyihin laitteisiin."
         }
       }
     },
     "error": {
-      "expected_int": "Syötä kokonaisluku pikseleinä tai jätä kenttä tyhjäksi."
+      "expected_int": "Syötä kokonaisluku pikseleinä tai jätä kenttä tyhjäksi.",
+      "invalid_device_connections": "Anna kelvollinen YAML-määritys, jossa jokaiselle laitteelle on määritetty ylempi laite."
     }
   },
   "entity": {

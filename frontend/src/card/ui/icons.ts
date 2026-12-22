@@ -8,6 +8,8 @@ export type IconName =
   | "node-isp"
   | "node-wired-client"
   | "node-wireless-client"
+  | "node-server"
+  | "node-virtual-machine"
   | "node-gateway"
   | "node-switch"
   | "node-ap"
@@ -56,6 +58,8 @@ const EMOJI_ICONS: Record<IconName, string> = {
   "node-client": "💻",
   "node-wired-client": "\u{1F5A5}",
   "node-wireless-client": "\u{1F4F1}",
+  "node-server": "\u{1F5A5}\u{FE0F}",
+  "node-virtual-machine": "🧩",
   "node-other": "📦",
   "node-camera": "📷",
   "node-tv": "📺",
@@ -121,6 +125,14 @@ const HERO_SVGS: Record<IconName, string> = {
     ["M2 8a16 16 0 0 1 20 0", "M5 12a11 11 0 0 1 14 0", "M9 16a5 5 0 0 1 6 0"],
     [{ cx: 12, cy: 20, r: 0.8 }],
   ),
+  "node-server": svg([
+    "M5 3h14v18H5z",
+    "M8 7h1m3 0h1m3 0h1",
+    "M8 11h1m3 0h1m3 0h1",
+    "M8 15h1m3 0h1m3 0h1",
+    "M10 21v-2h4v2",
+  ]),
+  "node-virtual-machine": svg(["M3 4h18v16H3z", "M9 9l-3 3 3 3", "M15 9l3 3-3 3"]),
   "node-other": svg(["M12 3 4 7 12 11 20 7 12 3z", "M4 7v10l8 4 8-4V7", "M12 11v10"]),
   "node-camera": svg(
     ["M3 9a2 2 0 012-2h1l1-2h10l1 2h1a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z"],
@@ -231,6 +243,8 @@ const NODE_TYPE_ICONS: Record<string, IconName> = {
   isp: "node-isp",
   wired_client: "node-wired-client",
   wireless_client: "node-wireless-client",
+  server: "node-server",
+  virtual_machine: "node-virtual-machine",
   gateway: "node-gateway",
   switch: "node-switch",
   ap: "node-ap",
@@ -246,8 +260,21 @@ const NODE_TYPE_ICONS: Record<string, IconName> = {
   client_cluster: "node-client_cluster",
 };
 
+const MDI_NODE_ICON_PATHS: Partial<Record<IconName, string>> = {
+  "node-ap":
+    "M12 10a2 2 0 0 1 2 2a2 2 0 0 1-.47 1.29L16.7 22h-2.13L12 14.93L9.43 22H7.3l3.17-8.71A2 2 0 0 1 10 12a2 2 0 0 1 2-2m0-2a4 4 0 0 0-4 4c0 .5.1 1 .28 1.46l-.88 2.4A6.03 6.03 0 0 1 6 12a6 6 0 0 1 6-6a6 6 0 0 1 6 6c0 1.47-.53 2.81-1.4 3.86l-.88-2.4C15.9 13 16 12.5 16 12a4 4 0 0 0-4-4m0-4a8 8 0 0 0-8 8c0 2.36 1 4.5 2.64 5.94l-.72 2A10 10 0 0 1 2 12A10 10 0 0 1 12 2a10 10 0 0 1 10 10c0 3.23-1.54 6.11-3.92 7.94l-.72-2C19 16.5 20 14.36 20 12a8 8 0 0 0-8-8",
+  "node-server":
+    "M2 4.6v4.8c0 .9.5 1.6 1.2 1.6h17.7c.6 0 1.2-.7 1.2-1.6V4.6C22 3.7 21.5 3 20.8 3H3.2C2.5 3 2 3.7 2 4.6M10 8V6H9v2zM5 8h2V6H5zm15 1H4V5h16zM2 14.6v4.8c0 .9.5 1.6 1.2 1.6h17.7c.6 0 1.2-.7 1.2-1.6v-4.8c0-.9-.5-1.6-1.2-1.6H3.2c-.7 0-1.2.7-1.2 1.6m8 3.4v-2H9v2zm-5 0h2v-2H5zm15 1H4v-4h16z",
+  "node-wired-client":
+    "M6 2c-1.11 0-2 .89-2 2v8c0 1.11.89 2 2 2h12c1.11 0 2-.89 2-2V4c0-1.11-.89-2-2-2zm0 2h12v8H6zM4 15c-1.11 0-2 .89-2 2v3c0 1.11.89 2 2 2h16c1.11 0 2-.89 2-2v-3c0-1.11-.89-2-2-2zm4 2h12v3H8zm1 .75v1.5h4v-1.5zm6 0v1.5h4v-1.5z",
+  "node-virtual-machine":
+    "M21 2H3a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h18a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2m0 18H3V6h18zM9.5 8.5L11 10l-3 3l3 3l-1.5 1.5L5 13zm5 9L13 16l3-3l-3-3l1.5-1.5L19 13z",
+};
+
 export function nodeTypeIcon(nodeType: string, theme: IconTheme): string {
-  return iconMarkup(NODE_TYPE_ICONS[nodeType] ?? "node-other", theme);
+  const icon = NODE_TYPE_ICONS[nodeType] ?? "node-other";
+  const mdiPath = MDI_NODE_ICON_PATHS[icon];
+  return mdiPath ? mdiSvg(mdiPath) : iconMarkup(icon, theme);
 }
 
 export function domainIcon(domain: string, theme: IconTheme): string {
@@ -270,4 +297,8 @@ function svg(paths: string[], circles: Array<{ cx: number; cy: number; r: number
     .map((circle) => `<circle cx="${circle.cx}" cy="${circle.cy}" r="${circle.r}"></circle>`)
     .join("");
   return `<svg viewBox="0 0 24 24" width="16" height="16" style="width:16px;height:16px;display:inline-block;vertical-align:middle;" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${pathMarkup}${circleMarkup}</svg>`;
+}
+
+function mdiSvg(path: string): string {
+  return `<svg viewBox="0 0 24 24" width="16" height="16" style="width:16px;height:16px;display:inline-block;vertical-align:middle;" aria-hidden="true" focusable="false" fill="currentColor"><path d="${path}"></path></svg>`;
 }

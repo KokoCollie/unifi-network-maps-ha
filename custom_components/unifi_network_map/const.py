@@ -64,6 +64,8 @@ CONF_REQUEST_TIMEOUT_SECONDS = "request_timeout_seconds"
 CONF_PAYLOAD_CACHE_TTL = "payload_cache_ttl"
 CONF_TRACKED_CLIENTS = "tracked_clients"
 DEFAULT_TRACKED_CLIENTS = ""
+CONF_DEVICE_CONNECTIONS = "device_connections"
+DEFAULT_DEVICE_CONNECTIONS = ""
 
 CONF_WAN_LABEL = "wan_label"
 CONF_WAN_SPEED = "wan_speed"

@@ -33,6 +33,13 @@ from unifi_topology.model.classify import client_display_name
 
 from .const import LOGGER, PAYLOAD_SCHEMA_VERSION, UNIFI_MODEL_NAMES
 from .data import UniFiNetworkMapData
+from .device_connections import (
+    DeviceConnection,
+    apply_device_connections,
+    apply_device_connections_to_payload,
+    apply_manual_uplinks_to_payload,
+    parse_device_connections,
+)
 from .errors import UniFiNetworkMapError
 
 if TYPE_CHECKING:
@@ -61,6 +68,7 @@ class RenderSettings:
     iso_lighting: bool = False
     iso_route_around_nodes: bool = False
     iso_show_grid: bool = True
+    device_connections: str = ""
 
 
 class ClientLike(Protocol):
@@ -128,6 +136,13 @@ def _render_map(
         client_mode=settings.client_scope,
         only_unifi=settings.only_unifi,
     )
+    edges, manual_uplinks = apply_device_connections(
+        edges,
+        node_types,
+        node_names,
+        _build_automatic_uplink_map(devices, all_clients),
+        parse_device_connections(settings.device_connections),
+    )
     wan_info = _extract_wan_info(devices, settings)
     vpn_tunnels = _extract_vpn_info(devices, settings)
     svg = _render_svg(
@@ -145,6 +160,7 @@ def _render_map(
         networks,
         vpn_tunnels,
     )
+    apply_manual_uplinks_to_payload(payload, manual_uplinks)
     LOGGER.debug(
         "renderer completed nodes=%d svg_bytes=%d", len(node_types), len(svg)
     )
@@ -196,6 +212,24 @@ def _build_client_edges(
 
 def _select_edges(topology: TopologyResult) -> list[Edge]:
     return topology.tree_edges or topology.raw_edges or []
+
+
+def _build_automatic_uplink_map(
+    devices: list[Device], clients: list[ClientData]
+) -> dict[str, str]:
+    uplinks = {
+        device.mac.strip().lower(): device.uplink.mac.strip().lower()
+        for device in devices
+        if device.mac and device.uplink and device.uplink.mac
+    }
+    for client in clients:
+        client_mac = _client_mac(client)
+        parent_mac = _client_field(client, "ap_mac") or _client_field(
+            client, "sw_mac"
+        )
+        if client_mac and isinstance(parent_mac, str) and parent_mac.strip():
+            uplinks.setdefault(client_mac.strip().lower(), parent_mac.strip().lower())
+    return uplinks
 
 
 def _load_all_clients(
@@ -294,6 +328,7 @@ def render_themed_svg(
     settings: RenderSettings,
     svg_theme: str | None,
     icon_set: str | None,
+    device_connections: Mapping[str, DeviceConnection] | None = None,
 ) -> tuple[str, str]:
     """Re-render a fetched map's SVG with a theme/icon-set override.
 
@@ -306,6 +341,10 @@ def render_themed_svg(
     )
     background = str(theme.background)
     payload = data.payload or {}
+    if device_connections:
+        payload = apply_device_connections_to_payload(
+            payload, device_connections
+        )
     node_types = _payload_str_dict(payload.get("node_types"))
     edges = _build_svg_edges(payload.get("edges"))
     if not edges or not node_types:

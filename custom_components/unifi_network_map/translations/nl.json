@@ -122,7 +122,8 @@
           "wan2_label": "WAN2 ISP-naam",
           "wan2_speed": "WAN2 ISP-snelheid",
           "wan2_disabled": "WAN2-status",
-          "show_vpn": "Show VPN tunnels"
+          "show_vpn": "Show VPN tunnels",
+          "device_connections": "Handmatige apparaatverbindingen"
         },
         "data_description": {
           "scan_interval": "Hoe vaak gegevens worden opgehaald van de UniFi-controller.",
@@ -148,12 +149,14 @@
           "wan2_label": "Aangepast label voor WAN2. Laat leeg voor automatische detectie.",
           "wan2_speed": "Aangepaste ISP-snelheid voor WAN2. Laat leeg voor automatische detectie.",
           "wan2_disabled": "Detecteert automatisch via de controller. Stel in op Uitgeschakeld om WAN2 te verbergen.",
-          "show_vpn": "Display VPN tunnels (site-to-site) below the gateway with status indicators."
+          "show_vpn": "Display VPN tunnels (site-to-site) below the gateway with status indicators.",
+          "device_connections": "YAML-koppeling voor handmatige apparaatverbindingen. Gebruik apparaatnamen of MAC-adressen en koppel de poorten van een apparaat aan de verbonden apparaten."
         }
       }
     },
     "error": {
-      "expected_int": "Voer een geheel aantal pixels in of laat het veld leeg."
+      "expected_int": "Voer een geheel aantal pixels in of laat het veld leeg.",
+      "invalid_device_connections": "Voer een geldige YAML-koppeling in met een bovenliggend apparaat voor elk apparaat."
     }
   },
   "entity": {

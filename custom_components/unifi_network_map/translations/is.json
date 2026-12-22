@@ -122,7 +122,8 @@
           "wan2_label": "WAN2 ISP-heiti",
           "wan2_speed": "WAN2 ISP-hraði",
           "wan2_disabled": "WAN2-staða",
-          "show_vpn": "Show VPN tunnels"
+          "show_vpn": "Show VPN tunnels",
+          "device_connections": "Handvirkar tækjatengingar"
         },
         "data_description": {
           "scan_interval": "Hversu oft gögn eru sótt frá UniFi-stýribúnaðinum.",
@@ -148,12 +149,14 @@
           "wan2_label": "Sérsniðið merki fyrir WAN2. Skildu eftir autt til sjálfvirkrar greiningar.",
           "wan2_speed": "Sérsniðinn ISP-hraði fyrir WAN2. Skildu eftir autt til sjálfvirkrar greiningar.",
           "wan2_disabled": "Greinist sjálfkrafa frá stýribúnaðinum. Settu á Óvirkt til að fela WAN2.",
-          "show_vpn": "Display VPN tunnels (site-to-site) below the gateway with status indicators."
+          "show_vpn": "Display VPN tunnels (site-to-site) below the gateway with status indicators.",
+          "device_connections": "YAML-snið fyrir handvirkar tækjatengingar. Notaðu tækjaheiti eða MAC-vistföng og tengdu tengi tækis við tengd tæki."
         }
       }
     },
     "error": {
-      "expected_int": "Sláðu inn heiltölu í pixlum eða skildu reitinn eftir auðan."
+      "expected_int": "Sláðu inn heiltölu í pixlum eða skildu reitinn eftir auðan.",
+      "invalid_device_connections": "Sláðu inn gilt YAML-snið með foreldratæki fyrir hvert tæki."
     }
   },
   "entity": {

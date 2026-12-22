@@ -122,7 +122,8 @@
           "wan2_label": "WAN2 ISP-navn",
           "wan2_speed": "WAN2 ISP-hastighed",
           "wan2_disabled": "WAN2-status",
-          "show_vpn": "Show VPN tunnels"
+          "show_vpn": "Show VPN tunnels",
+          "device_connections": "Manuelle enhedsforbindelser"
         },
         "data_description": {
           "scan_interval": "Hvor ofte data hentes fra UniFi-controlleren.",
@@ -148,12 +149,14 @@
           "wan2_label": "Brugerdefineret etiket for WAN2. Lad stå tomt for automatisk registrering.",
           "wan2_speed": "Brugerdefineret ISP-hastighed for WAN2. Lad stå tomt for automatisk registrering.",
           "wan2_disabled": "Registreres automatisk fra controlleren. Sæt til Deaktiveret for at skjule WAN2.",
-          "show_vpn": "Display VPN tunnels (site-to-site) below the gateway with status indicators."
+          "show_vpn": "Display VPN tunnels (site-to-site) below the gateway with status indicators.",
+          "device_connections": "YAML-mapping af manuelle enhedsforbindelser. Brug enhedsnavne eller MAC-adresser, og tilknyt enhedens porte til de tilsluttede enheder."
         }
       }
     },
     "error": {
-      "expected_int": "Indtast et helt antal pixels, eller lad feltet stå tomt."
+      "expected_int": "Indtast et helt antal pixels, eller lad feltet stå tomt.",
+      "invalid_device_connections": "Indtast en gyldig YAML-mapping med en overordnet enhed for hver enhed."
     }
   },
   "entity": {

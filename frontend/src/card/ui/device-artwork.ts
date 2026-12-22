@@ -14,7 +14,8 @@ function alignAccessPointIcon(node: Element, icon: SVGImageElement) {
   const iconHeight = icon.height.baseVal.value;
   if (!(tileHeight > 0 && iconHeight > 0)) return;
   const centerY = north + tileHeight * (stackedTop ? 0.43 : 0.41);
-  icon.setAttribute("y", String(centerY - iconHeight / 2));
+  const tileHeightShift = Number(icon.getAttribute("data-unm-tile-height-shift") ?? 0);
+  icon.setAttribute("y", String(centerY - iconHeight / 2 - tileHeightShift));
 }
 
 function resolveMapIcon(icon: unknown) {
@@ -154,7 +155,7 @@ export function renderIspTile(svg: SVGElement, configuredIcon?: string, configur
   face(`0,${-y} ${x},0 0,${y} ${-x},0`, edge);
   appendIspIcon(art, height, configuredIcon);
   const label = element("text", {
-    transform: `translate(${-x / 2} ${y / 2 + depth * 0.76}) rotate(${(Math.atan2(y, x) * 180) / Math.PI}) skewX(30)`,
+    transform: `translate(${-x / 2} ${y / 2 + depth * 0.5}) rotate(${(Math.atan2(y, x) * 180) / Math.PI}) skewX(30)`,
     "text-anchor": "middle",
     "font-size": Math.min(depth * 0.85, 12),
     fill: labels[0]?.getAttribute("fill") || "white",
@@ -205,7 +206,14 @@ function applyNodeIcon(
   const original = icon.getAttribute("href");
   const originalY = icon.getAttribute("y");
   const type = node.getAttribute("data-node-type") ?? getNodeType(payload, id);
-  if (type === "ap" && source !== isoPackImages.tower) alignAccessPointIcon(node, icon);
+  const shouldAlignAccessPoint = type === "ap" && source !== isoPackImages.tower;
+  if (shouldAlignAccessPoint) {
+    icon.addEventListener(
+      "load",
+      () => requestAnimationFrame(() => alignAccessPointIcon(node, icon)),
+      { once: true },
+    );
+  }
   icon.addEventListener(
     "error",
     () => {
@@ -217,4 +225,8 @@ function applyNodeIcon(
     { once: true },
   );
   icon.setAttribute("href", source);
+  if (shouldAlignAccessPoint) {
+    alignAccessPointIcon(node, icon);
+    requestAnimationFrame(() => alignAccessPointIcon(node, icon));
+  }
 }

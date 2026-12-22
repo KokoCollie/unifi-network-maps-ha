@@ -122,7 +122,8 @@
           "wan2_label": "Nombre del ISP WAN2",
           "wan2_speed": "Velocidad del ISP WAN2",
           "wan2_disabled": "Estado de WAN2",
-          "show_vpn": "Show VPN tunnels"
+          "show_vpn": "Show VPN tunnels",
+          "device_connections": "Conexiones manuales de dispositivos"
         },
         "data_description": {
           "scan_interval": "Frecuencia de actualización de datos desde el controlador UniFi.",
@@ -148,12 +149,14 @@
           "wan2_label": "Etiqueta personalizada para WAN2. Deja en blanco para detección automática.",
           "wan2_speed": "Velocidad ISP personalizada para WAN2. Deja en blanco para detección automática.",
           "wan2_disabled": "Detecta automáticamente desde el controlador. Establece en Desactivado para ocultar WAN2.",
-          "show_vpn": "Display VPN tunnels (site-to-site) below the gateway with status indicators."
+          "show_vpn": "Display VPN tunnels (site-to-site) below the gateway with status indicators.",
+          "device_connections": "Mapa YAML de conexiones manuales. Usa nombres de dispositivos o direcciones MAC y asigna los puertos de cada dispositivo a los dispositivos conectados."
         }
       }
     },
     "error": {
-      "expected_int": "Introduce un número entero de píxeles o deja el campo en blanco."
+      "expected_int": "Introduce un número entero de píxeles o deja el campo en blanco.",
+      "invalid_device_connections": "Introduce un mapa YAML válido con un dispositivo superior para cada dispositivo."
     }
   },
   "entity": {

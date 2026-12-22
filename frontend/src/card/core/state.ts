@@ -6,7 +6,22 @@ export function normalizeConfig(config: CardConfig): CardConfig {
     const theme = config.theme ?? "unifi";
     const svgTheme = config.svg_theme ?? "unifi";
     const iconSet = config.icon_set ?? "modern";
-    const queryParams = `?theme=${theme}&svg_theme=${svgTheme}&icon_set=${iconSet}`;
+    const queryParams = new URLSearchParams({
+      theme,
+      svg_theme: svgTheme,
+      icon_set: iconSet,
+    });
+    const deviceConnections = config.device_connections;
+    const serializedConnections =
+      deviceConnections && Object.keys(deviceConnections).length > 0
+        ? JSON.stringify(deviceConnections)
+        : undefined;
+    if (serializedConnections) {
+      queryParams.set("device_connections", serializedConnections);
+    }
+    const dataQuery = serializedConnections
+      ? `?device_connections=${encodeURIComponent(serializedConnections)}`
+      : "";
     // Keep keys this card does not own (e.g. card_mod) for other tools.
     return {
       ...config,
@@ -14,8 +29,8 @@ export function normalizeConfig(config: CardConfig): CardConfig {
       theme,
       svg_theme: svgTheme,
       icon_set: iconSet,
-      svg_url: `/api/${DOMAIN}/${config.entry_id}/svg${queryParams}`,
-      data_url: `/api/${DOMAIN}/${config.entry_id}/payload`,
+      svg_url: `/api/${DOMAIN}/${config.entry_id}/svg?${queryParams.toString()}`,
+      data_url: `/api/${DOMAIN}/${config.entry_id}/payload${dataQuery}`,
       card_height: config.card_height,
     };
   }

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any
 
 import voluptuous as vol
@@ -10,6 +11,12 @@ from homeassistant.core import HomeAssistant, callback
 
 from .const import DOMAIN
 from .coordinator import UniFiNetworkMapCoordinator
+from .device_connections import (
+    DeviceConnection,
+    DeviceConnectionsError,
+    apply_device_connections_to_payload,
+    parse_device_connections,
+)
 from .enrichment import get_or_build_enriched_payload
 
 
@@ -26,6 +33,7 @@ def async_register_websocket_api(hass: HomeAssistant) -> None:
     {
         vol.Required("type"): "unifi_network_map/subscribe",
         vol.Required("entry_id"): str,
+        vol.Optional("device_connections"): dict,
     }
 )
 @websocket_api.async_response  # type: ignore[reportUntypedFunctionDecorator]
@@ -36,6 +44,17 @@ async def websocket_subscribe_map(
 ) -> None:
     """Subscribe to network map updates."""
     entry_id = msg["entry_id"]
+    try:
+        device_connections = parse_device_connections(
+            msg.get("device_connections", {})
+        )
+    except DeviceConnectionsError:
+        connection.send_error(
+            msg["id"],
+            "invalid_device_connections",
+            "Device connection overrides must map devices to a parent.",
+        )
+        return
     coordinator = _get_coordinator(hass, entry_id)
 
     if coordinator is None:
@@ -54,7 +73,7 @@ async def websocket_subscribe_map(
     # events alone never settle it.
     connection.send_result(msg["id"])
 
-    payload = _build_payload(hass, coordinator, entry_id)
+    payload = _build_payload(hass, coordinator, entry_id, device_connections)
     connection.send_message(
         websocket_api.event_message(msg["id"], {"payload": payload})
     )
@@ -64,7 +83,9 @@ async def websocket_subscribe_map(
         """Handle coordinator update."""
         if coordinator.data is None:
             return
-        updated_payload = _build_payload(hass, coordinator, entry_id)
+        updated_payload = _build_payload(
+            hass, coordinator, entry_id, device_connections
+        )
         connection.send_message(
             websocket_api.event_message(
                 msg["id"], {"payload": updated_payload}
@@ -92,6 +113,7 @@ def _build_payload(
     hass: HomeAssistant,
     coordinator: UniFiNetworkMapCoordinator,
     entry_id: str,
+    device_connections: Mapping[str, DeviceConnection] | None = None,
 ) -> dict[str, Any]:
     """Build the enriched payload via the shared hash+TTL cache.
 
@@ -101,4 +123,5 @@ def _build_payload(
     data = coordinator.data
     if data is None:
         return {}
-    return get_or_build_enriched_payload(hass, entry_id, data.payload)
+    payload = get_or_build_enriched_payload(hass, entry_id, data.payload)
+    return apply_device_connections_to_payload(payload, device_connections or {})

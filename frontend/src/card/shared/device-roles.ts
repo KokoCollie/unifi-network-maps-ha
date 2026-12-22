@@ -3,8 +3,10 @@ export const ISP_NODE_ID = "__unm_isp__";
 export const MAP_ROLES = [
   "isp",
   "gateway",
-  "ap",
   "switch",
+  "server",
+  "ap",
+  "virtual_machine",
   "wired_client",
   "wireless_client",
 ] as const;
@@ -15,6 +17,8 @@ export const ROLE_LABELS = {
   gateway: "Gateway",
   ap: "Access Point",
   switch: "Switch",
+  server: "Server",
+  virtual_machine: "Virtual Machine",
   wired_client: "Wired Clients",
   wireless_client: "Wireless Clients",
 };
@@ -22,14 +26,18 @@ export const ROLE_PLURALS = {
   ...ROLE_LABELS,
   isp: "ISPs",
   gateway: "Gateways",
-  ap: "Access Points",
   switch: "Switches",
+  server: "Servers",
+  ap: "Access Points",
+  virtual_machine: "Virtual Machines",
 };
 export const ROLE_COLORS = {
   isp: "#a74861",
-  gateway: "#f4a63c",
+  gateway: "#dec34d",
   ap: "#69a975",
   switch: "#5fb3ee",
+  server: "#56b7ad",
+  virtual_machine: "#df8b4e",
   wired_client: "#df736f",
   wireless_client: "#ad77c3",
 };
@@ -42,6 +50,11 @@ export function parseRole(value: unknown): MapRole | null {
     access_points: "ap",
     gateways: "gateway",
     switches: "switch",
+    server: "server",
+    servers: "server",
+    vm: "virtual_machine",
+    vms: "virtual_machine",
+    virtual_machines: "virtual_machine",
     isps: "isp",
     wired: "wired_client",
     wireless: "wireless_client",

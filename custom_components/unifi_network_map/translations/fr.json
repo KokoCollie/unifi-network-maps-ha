@@ -122,7 +122,8 @@
           "wan2_label": "Nom du FAI WAN2",
           "wan2_speed": "Vitesse du FAI WAN2",
           "wan2_disabled": "Statut WAN2",
-          "show_vpn": "Show VPN tunnels"
+          "show_vpn": "Show VPN tunnels",
+          "device_connections": "Connexions manuelles des appareils"
         },
         "data_description": {
           "scan_interval": "Fréquence de rafraîchissement des données depuis le contrôleur UniFi.",
@@ -148,12 +149,14 @@
           "wan2_label": "Label personnalisé pour WAN2. Laissez vide pour la détection automatique.",
           "wan2_speed": "Vitesse FAI personnalisée pour WAN2. Laissez vide pour la détection automatique.",
           "wan2_disabled": "Détecte automatiquement depuis le contrôleur. Définir sur Désactivé pour masquer WAN2.",
-          "show_vpn": "Display VPN tunnels (site-to-site) below the gateway with status indicators."
+          "show_vpn": "Display VPN tunnels (site-to-site) below the gateway with status indicators.",
+          "device_connections": "Correspondance YAML des connexions manuelles. Utilisez les noms d’appareils ou les adresses MAC et associez les ports d’un appareil aux appareils connectés."
         }
       }
     },
     "error": {
-      "expected_int": "Saisissez un nombre entier de pixels ou laissez le champ vide."
+      "expected_int": "Saisissez un nombre entier de pixels ou laissez le champ vide.",
+      "invalid_device_connections": "Saisissez une correspondance YAML valide avec un appareil parent pour chaque appareil."
     }
   },
   "entity": {

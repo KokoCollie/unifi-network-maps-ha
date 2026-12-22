@@ -92,7 +92,21 @@ The minimum supported version is Home Assistant 2026.1. On older versions, HACS 
 
 UniFi controllers ship with self-signed SSL certificates. SSL verification is disabled by default to handle this. If you have installed a trusted certificate on your controller, you can enable verification under the integration's options.
 
-Once configured, open the integration's options panel to adjust display settings: port labels, client visibility, UniFi-only filter, isometric layout, and SVG dimensions.
+Once configured, open the integration's options panel to adjust display settings: port labels, client visibility, UniFi-only filter, isometric layout, SVG dimensions, and default manual device connections. Manual connections replace a device's discovered uplink while other links remain automatic. Device names and MAC addresses are both accepted.
+
+To correct device connections for every card using the integration, paste a YAML mapping into **Manual device connections**. For a per-card override, add `device_connections` to the Lovelace card configuration. The root-first form maps each device's ports to the connected devices:
+
+```yaml
+device_connections:
+  Dream Machine Prowo:
+    Port 1: MikroTik Desk Switch
+  MikroTik Desk Switch:
+    Port 1: Dream Machine Prowo
+    Port 2: Koko's PC
+    Port 3: Cino's PC
+```
+
+You can list a physical link from one end or both. Reciprocal entries are combined into one link, show both port labels, and use the first entry to set the parent-child direction. Device names and MAC addresses are accepted. The previous child-to-parent form remains supported, including an optional `port` field.
 
 ---
 
@@ -108,9 +122,21 @@ If the card does not appear in the picker after a fresh install, try clearing yo
 type: custom:unifi-network-map
 entry_id: your_entry_id_here
 card_height: 600
+device_roles:
+  Koko's Mac Mini: server
+  Kennel Assistant: virtual_machine
+device_connections:
+  Dream Machine Prowo:
+    Port 1: MikroTik Desk Switch
+  MikroTik Desk Switch:
+    Port 1: Dream Machine Prowo
+    Port 2: Koko's PC
+    Port 3: Cino's PC
+device_tile_heights:
+  MikroTik Desk Switch: 2
 ```
 
-The `card_height` option accepts a number (interpreted as pixels) or any valid CSS length value. Adjust this to fit your dashboard layout.
+`device_roles` can assign a client to `server` or `virtual_machine`. Servers use turquoise tiles and the `mdi:server-outline` icon; virtual machines use orange tiles and `mdi:application-brackets-outline`; gateways use yellow. The Access Points filter uses `mdi:radio-tower`, and wired clients use `mdi:desktop-classic`. The filter buttons are ordered ISPs, Gateways, Switches, Servers, Access Points, Virtual Machines, Wired Clients, and Wireless Clients. `device_tile_heights` sets the number of side-depth blocks (U) on an isometric tile: `1` is one existing tile slab and `2` is two slabs. Integers from `0` to `10` are accepted; strings such as `2U` are also valid. The `card_height` option accepts a number (interpreted as pixels) or any valid CSS length value.
 
 **Showing one network per card**: to give each network its own map, limit a card to clients on certain VLANs or Wi-Fi networks:
 
@@ -131,7 +157,7 @@ Use either option or both; a client is shown when it matches any of them. Each t
 
 **Selecting devices**: Click on any device to select it. The detail panel on the right shows device information including name, IP address, MAC address, model, and firmware version. For clients, you will also see connection details like signal strength and which access point or switch port they connect through.
 
-**Filtering**: Use the filter bar at the top of the card to show or hide device types. Click on Gateway, Switch, AP, or Client to toggle visibility. This is useful when you want to focus on infrastructure devices without the clutter of all connected clients.
+**Filtering**: Use the filter bar at the bottom of the map to show or hide device types. It includes ISPs, Gateways, Switches, Servers, Access Points, Virtual Machines, Wired Clients, and Wireless Clients.
 
 **Context menu**: Right-click (or long-press on mobile) on any device to access quick actions. You can copy the device's MAC or IP address to your clipboard, or jump directly to related Home Assistant entities.
 

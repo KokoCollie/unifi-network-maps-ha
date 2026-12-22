@@ -16,6 +16,7 @@ from .api import validate_unifi_credentials
 from .const import (
     CONF_API_KEY,
     CONF_CLIENT_SCOPE,
+    CONF_DEVICE_CONNECTIONS,
     CONF_ICON_SET,
     CONF_INCLUDE_CLIENTS,
     CONF_INCLUDE_PORTS,
@@ -42,6 +43,7 @@ from .const import (
     CONF_WAN_LABEL,
     CONF_WAN_SPEED,
     DEFAULT_CLIENT_SCOPE,
+    DEFAULT_DEVICE_CONNECTIONS,
     DEFAULT_ICON_SET,
     DEFAULT_INCLUDE_CLIENTS,
     DEFAULT_INCLUDE_PORTS,
@@ -73,6 +75,10 @@ from .const import (
     MIN_PAYLOAD_CACHE_TTL_SECONDS,
     MIN_SCAN_INTERVAL_MINUTES,
     SVG_THEMES,
+)
+from .device_connections import (
+    DeviceConnectionsError,
+    parse_device_connections,
 )
 from .errors import (
     CannotConnect,
@@ -351,6 +357,9 @@ def _options_schema_fields(
         opt(
             CONF_TRACKED_CLIENTS, DEFAULT_TRACKED_CLIENTS
         ): _tracked_clients_selector(),
+        opt(
+            CONF_DEVICE_CONNECTIONS, DEFAULT_DEVICE_CONNECTIONS
+        ): _device_connections_selector(),
         opt(CONF_SHOW_WAN, DEFAULT_SHOW_WAN): _boolean_selector(),
         opt(CONF_WAN_LABEL, DEFAULT_WAN_LABEL): _text_selector(),
         opt(CONF_WAN_SPEED, DEFAULT_WAN_SPEED): _text_selector(),
@@ -488,6 +497,14 @@ def _tracked_clients_selector() -> selector.TextSelector:
     )
 
 
+def _device_connections_selector() -> selector.TextSelector:
+    return selector.TextSelector(
+        selector.TextSelectorConfig(
+            multiline=True,
+        )
+    )
+
+
 def _normalize_options(
     user_input: dict[str, Any],
 ) -> tuple[dict[str, Any], dict[str, str]]:
@@ -513,6 +530,10 @@ def _normalize_options(
                 errors[key] = "expected_int"
                 continue
         errors[key] = "expected_int"
+    try:
+        parse_device_connections(cleaned.get(CONF_DEVICE_CONNECTIONS, ""))
+    except DeviceConnectionsError:
+        errors[CONF_DEVICE_CONNECTIONS] = "invalid_device_connections"
     return cleaned, errors
 
 
